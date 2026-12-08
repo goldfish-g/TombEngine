@@ -596,7 +596,21 @@ namespace TEN::Renderer::Native::WebGL2
 
         int width = decoded.Width;
         int height = decoded.Height;
+        size_t bytes = 0;
+        for (const auto& level : decoded.Levels)
+            bytes += level.Data.size();
+
         Record([native, decoded = std::move(decoded)]() { UploadDecodedTexture(native, decoded); });
+
+        // A level's textures are all created before the next frame, which as pixels can be a
+        // gigabyte or more held until the main thread uploads them. Past a limit, what is
+        // recorded goes to the main thread at once, without a frame to show.
+        _recordedUploadBytes += bytes;
+        if (_recordedUploadBytes >= UPLOAD_HANDOVER_BYTES)
+        {
+            _recordedUploadBytes = 0;
+            _queue.SubmitFrame();
+        }
 
         return std::make_unique<WebGL2Texture2D>(this, native, width, height);
     }
@@ -1250,6 +1264,7 @@ namespace TEN::Renderer::Native::WebGL2
         auto* backBuffer = _backBuffer;
         Record([executor, backBuffer]() { executor->Present(backBuffer); });
         _queue.SubmitFrame();
+        _recordedUploadBytes = 0;
     }
 
     void WebGL2GraphicsDevice::ClearState()

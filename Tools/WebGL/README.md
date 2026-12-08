@@ -60,6 +60,8 @@ title level). The sources are read from `TombEngine.vcxproj`.
   so a page may give them empty and the engine asks for each when it reads it
   (`Module.tenWebFetchFile`, `Module.tenWebReleaseFile`, see
   `Specific/Platform/Web/WebFiles.h`): the level loaded last and nothing else.
+  Texture uploads go to the main thread once 64 MB of them wait, rather than at the
+  next frame, which loading a level's textures would hold back.
 
 ## Running
 

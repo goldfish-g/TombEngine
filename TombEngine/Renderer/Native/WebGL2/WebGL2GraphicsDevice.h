@@ -16,6 +16,9 @@ namespace TEN::Renderer::Native::WebGL2
     // Texture unit textures are bound to while they are filled, which drawing never uses.
     constexpr auto UPLOAD_TEXTURE_UNIT = 31;
 
+    // Texture data recorded before it goes to the main thread without waiting for a frame.
+    constexpr size_t UPLOAD_HANDOVER_BYTES = 64 << 20;
+
     // The graphics device of the browser build, on WebGL 2.
     //
     // WebGL can only be used from the browser's main thread, while the engine draws
@@ -44,6 +47,7 @@ namespace TEN::Renderer::Native::WebGL2
         int			   _maxBlockSize  = 16384;
         Viewport	   _viewportToolkit = {};
         NativeTexture* _backBuffer	  = nullptr;
+        size_t		   _recordedUploadBytes = 0; // Texture data recorded since the last hand-over.
 
         NativeTexture* CreateNativeTexture(GLenum target, SurfaceFormat format, int width, int height, int layers, int levels);
         NativeTexture* CreateNativeDepth(DepthFormat format, int width, int height, int layers);
