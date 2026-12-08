@@ -56,6 +56,10 @@ title level). The sources are read from `TombEngine.vcxproj`.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,
   as Windows does, since games rely on both. The engine runs from the game's
   `Bin/x64`, as on Windows, where scripts name files from (`../../Scripts/...`).
+  A game's levels and music can take gigabytes, which the browser holds in memory,
+  so a page may give them empty and the engine asks for each when it reads it
+  (`Module.tenWebFetchFile`, `Module.tenWebReleaseFile`, see
+  `Specific/Platform/Web/WebFiles.h`): the level loaded last and nothing else.
 
 ## Running
 

@@ -1,6 +1,10 @@
 #include "framework.h"
 #include "Specific/level.h"
 
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+#include "Specific/Platform/Web/WebFiles.h"
+#endif
+
 #include <lz4.h>
 
 #include "Game/Animation/Animation.h"
@@ -1529,6 +1533,17 @@ void UpdateProgress(float progress, bool skip = false)
 bool LoadLevel(const std::string& path, bool partial)
 {
 	auto fsPath = std::filesystem::path(path);
+
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+	// The page may give levels on demand (see Specific/Platform/Web/WebFiles.h). The level
+	// loaded last is kept, as reloading it reads it again; the one before goes first.
+	static auto requestedLevel = std::string();
+	if (!requestedLevel.empty() && requestedLevel != path)
+		TEN::Platform::ReleaseFile(requestedLevel);
+	requestedLevel = path;
+	TEN::Platform::RequestFile(path);
+#endif
+
 	auto stream = std::ifstream(fsPath, std::ios::binary);
 	bool loadedSuccessfully = false;
 

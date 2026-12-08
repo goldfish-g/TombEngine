@@ -6,6 +6,8 @@
 #include <cstring>
 #include <mutex>
 
+#include "Specific/Platform/Web/WebFiles.h"
+
 #define DR_MP3_IMPLEMENTATION
 #include <dr_mp3.h>
 
@@ -990,6 +992,9 @@ namespace TEN::Platform::BassWeb
     // a worker thread is proxied to the browser's main thread, which also runs the audio callback.
     static bool ReadFileBytes(const char* path, QWORD offset, QWORD length, std::vector<unsigned char>& bytes)
     {
+        // The page may give music and sounds on demand (see WebFiles.h); once read, the
+        // mixer has them, and the page can let them go.
+        RequestFile(path);
         auto* file = fopen(path, "rb");
         if (file == nullptr)
             return false;
@@ -1008,6 +1013,7 @@ namespace TEN::Platform::BassWeb
         }
 
         fclose(file);
+        ReleaseFile(path);
         return isRead;
     }
 
