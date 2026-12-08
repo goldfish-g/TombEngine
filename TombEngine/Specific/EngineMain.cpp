@@ -368,6 +368,17 @@ int main(int argc, char* argv[])
 	// Construct asset directory.
 	GameDirectory = ConstructAssetDirectory(gameDir);
 
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+	// On Windows the engine runs from Bin/x64 of the game, two folders below it, and game
+	// scripts name files from there ("../../Scripts/..."). The browser build does the same.
+	{
+		auto binaryDirectory = std::filesystem::path(GameDirectory) / "Bin" / "x64";
+		auto error = std::error_code();
+		std::filesystem::create_directories(binaryDirectory, error);
+		std::filesystem::current_path(binaryDirectory, error);
+	}
+#endif
+
 	// Initialize logging as early as possible so any later failure is captured.
 	InitTENLog(GameDirectory);
 	g_Platform->InstallCrashHandler();

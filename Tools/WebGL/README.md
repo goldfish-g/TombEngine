@@ -54,7 +54,8 @@ title level). The sources are read from `TombEngine.vcxproj`.
 - **Main loop** - `Specific/EngineMain.cpp` runs the window's events and the frames
   from the page's loop instead of its own.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,
-  as Windows does, since games rely on both.
+  as Windows does, since games rely on both. The engine runs from the game's
+  `Bin/x64`, as on Windows, where scripts name files from (`../../Scripts/...`).
 
 ## Running
 
