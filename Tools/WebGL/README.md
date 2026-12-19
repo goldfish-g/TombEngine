@@ -50,7 +50,9 @@ title level). The sources are read from `TombEngine.vcxproj`.
   each frame into its video texture on the GPU, scaled down to 2048 pixels at most.
   The page can tell the engine where a video is with `Module.tenWebVideoUrl(path)`,
   so videos stream instead of loading into memory. Browsers play H.264 or VP9 video
-  in MP4 or WebM; Chrome also plays Matroska (`.mkv`), other browsers don't.
+  in MP4 or WebM; Chrome also plays Matroska (`.mkv`), other browsers don't. The
+  converter of the super repo (`ten-convert`) makes every video H.264 in MP4, named
+  `.mp4`, and a video a script names `Intro.mkv` is found as `Intro.mp4`.
 - **Main loop** - `Specific/EngineMain.cpp` runs the window's events and the frames
   from the page's loop instead of its own.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,

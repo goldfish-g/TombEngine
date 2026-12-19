@@ -12,6 +12,7 @@
 #include "Specific/EngineMain.h"
 #include "Specific/Input/Input.h"
 #include "Specific/Input/TouchControls.h"
+#include "Specific/trutils.h"
 
 using namespace TEN::Input;
 using namespace TEN::Renderer::Native::WebGL2;
@@ -76,12 +77,35 @@ namespace TEN::Video
         return Vector2i(std::max((int)std::round(width * scale), 1), std::max((int)std::round(height * scale), 1));
     }
 
-    // The paths Video.cpp tries for a video, in its order.
+    // Games converted for browsers have their videos in MP4, which every browser plays: a video
+    // named with another video extension is the same name in .mp4 there ("Intro.mkv" is
+    // "Intro.mp4"). Empty for other names.
+    static std::string GetConvertedVideoName(const std::string& filename)
+    {
+        auto dot = filename.find_last_of("./\\");
+        if (dot == std::string::npos || filename[dot] != '.')
+            return std::string();
+
+        auto extension = TEN::Utils::ToLower(filename.substr(dot));
+        if (extension == ".mp4" || std::find(VIDEO_EXTENSIONS.begin(), VIDEO_EXTENSIONS.end(), extension) == VIDEO_EXTENSIONS.end())
+            return std::string();
+
+        return (filename.substr(0, dot) + ".mp4");
+    }
+
+    // The paths Video.cpp tries for a video, in its order, then those of its converted name.
     static std::vector<std::string> GetVideoPaths(const std::string& filename, const std::string& videoDirectory)
     {
         auto paths = std::vector<std::string>{ filename, videoDirectory + filename };
         for (const auto& extension : VIDEO_EXTENSIONS)
             paths.push_back(videoDirectory + filename + extension);
+
+        auto convertedName = GetConvertedVideoName(filename);
+        if (!convertedName.empty())
+        {
+            paths.push_back(convertedName);
+            paths.push_back(videoDirectory + convertedName);
+        }
 
         return paths;
     }
