@@ -312,13 +312,19 @@ def source_file(work_dir, base):
     fail("Shader source %s.hlsl not found." % base)
 
 
+def varying_name(semantic):
+    # Direct3D matches semantics whatever their case, and one without an index
+    # has index 0: a pixel shader's TEXCOORD is a vertex shader's TEXCOORD0.
+    semantic = semantic.upper()
+    return "tenweb_var_" + (semantic if semantic[-1:].isdigit() else semantic + "0")
+
+
 def rename_interface(glsl, stage):
     # Vertex outputs and pixel inputs carry their HLSL semantic in their names
     # (out_var_TEXCOORD0, in_var_TEXCOORD0). GLSL ES links stages by name, so
     # both sides get the same name. Vertex inputs keep theirs.
-    if stage == "VS":
-        return re.sub(r"\bout_var_(\w+)", r"tenweb_var_\1", glsl)
-    return re.sub(r"\bin_var_(\w+)", r"tenweb_var_\1", glsl)
+    prefix = "out_var_" if stage == "VS" else "in_var_"
+    return re.sub(r"\b" + prefix + r"(\w+)", lambda match: varying_name(match.group(1)), glsl)
 
 
 # Components of the vector and scalar types SPIRV-Cross reflects.
