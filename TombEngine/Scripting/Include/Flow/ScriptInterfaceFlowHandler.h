@@ -18,6 +18,7 @@ public:
 
 	int	 SelectedLevelForNewGame = 0;
 	int	 SelectedSaveGame		 = 0;
+	int	 StartSaveGame			 = -1; // Save slot the game starts from (-load), or -1.
 
 	int TotalNumberOfSecrets = 0;
 

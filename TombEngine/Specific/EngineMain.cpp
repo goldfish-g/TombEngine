@@ -342,6 +342,7 @@ int main(int argc, char* argv[])
 	// Process command line arguments.
 	auto levelFile = std::string();
 	auto gameDir = std::string();
+	int startSave = -1;
 
 	for (int i = 1; i < argc; ++i)
 	{
@@ -354,6 +355,10 @@ int main(int argc, char* argv[])
 		else if (ArgEquals(arg.c_str(), "level") && i + 1 < argc)
 		{
 			levelFile = argv[++i];
+		}
+		else if (ArgEquals(arg.c_str(), "load") && i + 1 < argc)
+		{
+			startSave = std::atoi(argv[++i]);
 		}
 		else if (ArgEquals(arg.c_str(), "hash") && i + 1 < argc)
 		{
@@ -533,6 +538,9 @@ int main(int argc, char* argv[])
 
 		// Load level if specified in command line.
 		CurrentLevel = g_GameFlow->GetLevelNumber(levelFile);
+
+		// Start from a save if specified in command line.
+		g_GameFlow->StartSaveGame = startSave;
 
 		SDL_ShowWindow(sdlWindow);
 		SDL_RaiseWindow(sdlWindow);

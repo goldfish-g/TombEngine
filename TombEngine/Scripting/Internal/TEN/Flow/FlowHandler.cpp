@@ -844,6 +844,15 @@ bool FlowHandler::DoFlow()
 	// We loop indefinitely, looking for return values of DoLevel
 	bool loadFromSavegame = false;
 
+	// Start from a save if one is given (-load), as the title's load menu would.
+	if (StartSaveGame >= 0 && SaveGame::LoadHeader(StartSaveGame, &header))
+	{
+		SelectedSaveGame = StartSaveGame;
+		CurrentLevel = header.Level;
+		NextLevel = 0;
+		loadFromSavegame = true;
+	}
+
 	while (DoTheGame)
 	{
 		// Check if called level exists in script.
