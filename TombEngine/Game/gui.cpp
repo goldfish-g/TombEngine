@@ -540,7 +540,7 @@ namespace TEN::Gui
 			Count
 		};
 
-		OptionCount = (int)DisplaySettingsOption::Count - 1;
+		OptionCount = (int)DisplaySettingsOption::Count - 1 - DISPLAY_SETTINGS_FIRST_OPTION;
 
 		// If the window was resized externally while in this menu, bring the working copy back in sync with reality.
 		if (g_Configuration.EnableWindowedMode &&
@@ -554,7 +554,7 @@ namespace TEN::Gui
 
 		if (GuiIsPulsed(In::MenuLeft))
 		{
-			switch (SelectedOption)
+			switch (SelectedOption + DISPLAY_SETTINGS_FIRST_OPTION)
 			{
 			case DisplaySettingsOption::ScreenResolution:
 				SoundEffect(SFX_TR4_MENU_CHOOSE, nullptr, SoundEnvironment::Always);
@@ -632,7 +632,7 @@ namespace TEN::Gui
 
 		if (GuiIsPulsed(In::MenuRight))
 		{
-			switch (SelectedOption)
+			switch (SelectedOption + DISPLAY_SETTINGS_FIRST_OPTION)
 			{
 			case DisplaySettingsOption::ScreenResolution:
 				SoundEffect(SFX_TR4_MENU_CHOOSE, nullptr, SoundEnvironment::Always);
@@ -710,7 +710,7 @@ namespace TEN::Gui
 
 		if (GuiIsSelected() || GuiIsDeselected())
 		{
-			if (SelectedOption == DisplaySettingsOption::Save || GuiIsDeselected())
+			if ((SelectedOption + DISPLAY_SETTINGS_FIRST_OPTION) == DisplaySettingsOption::Save || GuiIsDeselected())
 			{
 				// Save the configuration.
 				auto screenResolution = g_Configuration.SupportedScreenResolutions[CurrentSettings.SelectedScreenResolution];
@@ -743,7 +743,7 @@ namespace TEN::Gui
 				MenuToDisplay = Menu::Options;
 				SelectedOption = 0;
 			}
-			else if (SelectedOption == DisplaySettingsOption::Cancel)
+			else if ((SelectedOption + DISPLAY_SETTINGS_FIRST_OPTION) == DisplaySettingsOption::Cancel)
 			{
 				g_Configuration.Gamma = BackupGamma;
 				g_Renderer.SetGraphicsSettingsChanged();

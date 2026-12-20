@@ -13,6 +13,14 @@ using namespace TEN::Math;
 
 namespace TEN::Gui
 {
+	// First option the display settings show. The browser build has neither a screen
+	// resolution nor a window mode of its own (the page's canvas sets both).
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+	constexpr auto DISPLAY_SETTINGS_FIRST_OPTION = 2;
+#else
+	constexpr auto DISPLAY_SETTINGS_FIRST_OPTION = 0;
+#endif
+
 	enum class InventoryMode
 	{
 		None,
