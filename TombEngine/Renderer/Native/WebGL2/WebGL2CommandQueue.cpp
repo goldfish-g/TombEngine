@@ -3,6 +3,7 @@
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
+#include <emscripten/emscripten.h>
 #include <emscripten/threading.h>
 
 namespace TEN::Renderer::Native::WebGL2
@@ -47,7 +48,7 @@ namespace TEN::Renderer::Native::WebGL2
         return _chunks.back().Data.get();
     }
 
-    void CommandList::ExecuteAndClear()
+    void CommandList::ExecuteAndClear(void (*flush)(void*), void* flushContext)
     {
         int headerSize = AlignUp((int)sizeof(Header));
 
@@ -59,6 +60,9 @@ namespace TEN::Renderer::Native::WebGL2
                 auto* header = (Header*)(chunk.Data.get() + offset);
                 auto* command = chunk.Data.get() + offset + headerSize;
 
+                if (!header->KeepsPendingWork && flush != nullptr)
+                    flush(flushContext);
+
                 header->Invoke(command);
                 header->Destroy(command);
                 offset += header->Size;
@@ -66,6 +70,9 @@ namespace TEN::Renderer::Native::WebGL2
 
             chunk.Used = 0;
         }
+
+        if (flush != nullptr)
+            flush(flushContext);
 
         _currentChunk = 0;
         _count = 0;
@@ -81,7 +88,9 @@ namespace TEN::Renderer::Native::WebGL2
         }
 
         auto lock = std::unique_lock<std::mutex>(_mutex);
+        double waitStart = emscripten_get_now();
         _consumed.wait(lock, [this]() { return (_pending == nullptr && _free != nullptr) || _shutdown; });
+        _waitMicroseconds += (unsigned long long)((emscripten_get_now() - waitStart) * 1000.0);
 
         if (_shutdown)
             return;
@@ -104,7 +113,10 @@ namespace TEN::Renderer::Native::WebGL2
         }
 
         // Run outside the lock, so the engine records the next frame meanwhile.
-        list->ExecuteAndClear();
+        double executeStart = emscripten_get_now();
+        _executedCommands += list->GetCount();
+        list->ExecuteAndClear(_flush, _flushContext);
+        _executeMilliseconds += emscripten_get_now() - executeStart;
         _frameCount++;
 
         {
@@ -121,7 +133,7 @@ namespace TEN::Renderer::Native::WebGL2
         ExecutePendingFrame();
 
         auto lock = std::lock_guard<std::mutex>(_mutex);
-        _recording->ExecuteAndClear();
+        _recording->ExecuteAndClear(_flush, _flushContext);
     }
 
     void CommandQueue::Shutdown()

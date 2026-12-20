@@ -67,10 +67,20 @@ namespace TEN::Renderer::Native::WebGL2
         // Frames shown so far, for the page's frame rate display.
         unsigned int GetPresentedFrameCount();
 
+        // Main thread: where frames take their time, for the page (see TENWebGetFrameStat).
+        double GetFrameStat(int stat);
+
         template <typename Function>
         void Record(Function&& function)
         {
             _queue.Record(std::forward<Function>(function));
+        }
+
+        // A state change or draw the executor may merge draws across (see Executor::DrawIndexed).
+        template <typename Function>
+        void RecordState(Function&& function)
+        {
+            _queue.RecordState(std::forward<Function>(function));
         }
 
         Executor* GetExecutor() { return &_executor; }

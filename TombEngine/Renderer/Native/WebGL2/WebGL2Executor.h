@@ -61,6 +61,29 @@ namespace TEN::Renderer::Native::WebGL2
         std::vector<SpriteVertex2D> Vertices = {}; // Six per sprite.
     };
 
+    // Main thread: the texture unit glActiveTexture selects and the buffer bound to the
+    // GL_UNIFORM_BUFFER target, set only when they change (WebGL calls cost on phones, and
+    // draws mostly set them as they are). Every such call goes through these.
+    void SelectTextureUnit(int unit);
+    void BindUniformBufferTarget(GLuint buffer);
+    void BindUniformBufferBase(int index, GLuint buffer); // Binds the target too, as GL does.
+    void ForgetUniformBuffer(GLuint buffer); // Before deleting a buffer, whose number GL may give again.
+
+    // WebGL work the executor did, counted for the page's frame report (TENWebGetFrameStat).
+    enum class ExecutorCount
+    {
+        Draws,
+        InputSetups,
+        AttributePointers,
+        BufferUploads,
+        BufferBinds,
+        TextureBinds,
+        ProgramSwitches,
+        MergedDraws, // Engine draws merged into the one before (see Executor::DrawIndexed).
+
+        Count
+    };
+
     // Runs recorded commands with WebGL 2 on the browser's main thread, keeping the
     // state Direct3D 11 would have and applying it to GL when something is drawn.
     class Executor
@@ -72,6 +95,12 @@ namespace TEN::Renderer::Native::WebGL2
 
         // Direct3D state.
         const ShaderStageInfo* _stages[STAGE_COUNT] = {};
+
+        // The indexed draw held back to merge the next into (see DrawIndexed). No count: none.
+        bool _mergeDraws	   = true;
+        int _pendingCount	   = 0;
+        int _pendingBaseIndex  = 0;
+        int _pendingBaseVertex = 0;
         float				   _smaaMetrics[4]		= {};
         NativeInputLayout*	   _inputLayout			= nullptr;
         NativeBuffer*		   _vertexBuffer		= nullptr;
@@ -82,6 +111,7 @@ namespace TEN::Renderer::Native::WebGL2
         NativeTexture*		   _textures[STAGE_COUNT][MAX_TEXTURE_REGISTERS] = {};
         GLuint				   _samplers[MAX_SAMPLER_REGISTERS] = {};
         GLuint				   _pointSamplers[MAX_SAMPLER_REGISTERS] = {};
+        int					   _samplerFilter = -1; // pointFilter slots s1-s6 were last set for; -1: never.
 
         NativeTexture* _renderTargets[MAX_RENDER_TARGETS]	   = {};
         int			   _renderTargetLayers[MAX_RENDER_TARGETS] = {};
@@ -149,6 +179,7 @@ namespace TEN::Renderer::Native::WebGL2
         bool   IsBoundAsOutput(const NativeTexture* texture) const;
         void   MarkOutputsWritten();
         bool   PrepareDraw(int baseVertex);
+        void   IssueDrawIndexed(int count, int baseIndex, int baseVertex, int instances);
         void   InvalidateGLState();
         void   BindTextureUnit(int unit, GLenum target, GLuint texture, GLuint sampler);
         GLuint GetZeroTexture(GLenum target) const;
@@ -156,6 +187,8 @@ namespace TEN::Renderer::Native::WebGL2
         GLuint CreateInternalProgram(const char* vertexSource, const char* pixelSource);
 
     public:
+        unsigned long long Counts[(int)ExecutorCount::Count] = {}; // Since the start.
+
         void Initialize(ShaderLibrary* shaders, bool floatLinear, float maxAnisotropy);
 
         // Once the game's shaders are loaded: the samplers they declare themselves.
@@ -180,7 +213,19 @@ namespace TEN::Renderer::Native::WebGL2
         void ClearState();
 
         // Work.
+
+        // An indexed draw without instances is held back: the next one merges into it when
+        // nothing changed in between and its indices follow on (a moveable's meshes, drawn one
+        // after another with the same state, become one draw; WebGL draws cost much more
+        // than Direct3D 11's). State setters issue it before changing anything, and so does
+        // any other command (CommandList::ExecuteAndClear calls FlushPendingDraw).
         void DrawIndexed(int count, int baseIndex, int baseVertex, int instances);
+        void FlushPendingDraw();
+        static void FlushPendingDrawOf(void* executor)
+        {
+            ((Executor*)executor)->FlushPendingDraw();
+        }
+
         void DrawArrays(int count, int baseVertex, int instances);
         void DrawPrimitives(const std::vector<Vertex>& vertices, GLenum topology);
         void DrawSprites(const std::vector<SpriteDraw>& draws, const BlendState& blend);

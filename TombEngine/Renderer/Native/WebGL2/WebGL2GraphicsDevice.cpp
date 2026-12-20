@@ -74,7 +74,7 @@ namespace TEN::Renderer::Native::WebGL2
 
     static void BeginTextureUpload(GLenum target, GLuint texture)
     {
-        glActiveTexture(GL_TEXTURE0 + UPLOAD_TEXTURE_UNIT);
+        SelectTextureUnit(UPLOAD_TEXTURE_UNIT);
         glBindTexture(target, texture);
     }
 
@@ -276,6 +276,28 @@ namespace TEN::Renderer::Native::WebGL2
         return _queue.GetFrameCount();
     }
 
+    double WebGL2GraphicsDevice::GetFrameStat(int stat)
+    {
+        switch (stat)
+        {
+        case 0:
+            return _queue.GetExecuteMilliseconds();
+
+        case 1:
+            return (double)_queue.GetExecutedCommands();
+
+        case 2:
+            return _queue.GetWaitMilliseconds();
+
+        default:
+            // The executor's counts (ExecutorCount) follow.
+            if (stat >= 3 && stat < 3 + (int)ExecutorCount::Count)
+                return (double)_executor.Counts[stat - 3];
+
+            return 0.0;
+        }
+    }
+
     void WebGL2GraphicsDevice::ReleaseTexture(NativeTexture* native)
     {
         if (native == nullptr)
@@ -298,6 +320,7 @@ namespace TEN::Renderer::Native::WebGL2
         Record([native, executor]()
         {
             executor->Forget(native);
+            ForgetUniformBuffer(native->Buffer);
             glDeleteBuffers(1, &native->Buffer);
             delete native;
         });
@@ -309,6 +332,7 @@ namespace TEN::Renderer::Native::WebGL2
         Record([native, executor]()
         {
             executor->Forget(native);
+            ForgetUniformBuffer(native->Buffer);
             glDeleteBuffers(1, &native->Buffer);
             delete native;
         });
@@ -427,7 +451,7 @@ namespace TEN::Renderer::Native::WebGL2
         auto* native = (buffer != nullptr) ? buffer->GetNativeBuffer() : nullptr;
         int stride = (buffer != nullptr) ? buffer->GetStride() : 0;
         auto* executor = &_executor;
-        Record([executor, native, stride]() { executor->SetVertexBuffer(native, stride); });
+        RecordState([executor, native, stride]() { executor->SetVertexBuffer(native, stride); });
     }
 
     std::unique_ptr<IIndexBuffer> WebGL2GraphicsDevice::CreateIndexBuffer(int numIndices, int* data)
@@ -473,7 +497,7 @@ namespace TEN::Renderer::Native::WebGL2
         auto* buffer = static_cast<WebGL2IndexBuffer*>(indexBuffer);
         auto* native = (buffer != nullptr) ? buffer->GetNativeBuffer() : nullptr;
         auto* executor = &_executor;
-        Record([executor, native]() { executor->SetIndexBuffer(native); });
+        RecordState([executor, native]() { executor->SetIndexBuffer(native); });
     }
 
     std::unique_ptr<IRenderSurface2D> WebGL2GraphicsDevice::CreateRenderSurface2D(int width, int height, SurfaceFormat colorFormat, bool isTypeless, DepthFormat depthFormat)
@@ -713,7 +737,7 @@ namespace TEN::Renderer::Native::WebGL2
         }
 
         auto* executor = &_executor;
-        Record([executor, state]() { executor->SetBlendState(state); });
+        RecordState([executor, state]() { executor->SetBlendState(state); });
     }
 
     void WebGL2GraphicsDevice::SetDepthState(DepthState depthState)
@@ -726,7 +750,7 @@ namespace TEN::Renderer::Native::WebGL2
             state = DepthStencilState{ false, false, GL_LEQUAL };
 
         auto* executor = &_executor;
-        Record([executor, state]() { executor->SetDepthState(state); });
+        RecordState([executor, state]() { executor->SetDepthState(state); });
     }
 
     void WebGL2GraphicsDevice::SetCullMode(CullMode cullMode)
@@ -743,20 +767,20 @@ namespace TEN::Renderer::Native::WebGL2
         }
 
         auto* executor = &_executor;
-        Record([executor, state]() { executor->SetRasterState(state); });
+        RecordState([executor, state]() { executor->SetRasterState(state); });
     }
 
     void WebGL2GraphicsDevice::SetScissor(RendererRectangle rectangle)
     {
         auto* executor = &_executor;
-        Record([executor, rectangle]() { executor->SetScissor(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom); });
+        RecordState([executor, rectangle]() { executor->SetScissor(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom); });
     }
 
     void WebGL2GraphicsDevice::SetScissor(RendererViewport viewport)
     {
         // As the Direct3D 11 device: the width and height are the right and bottom edges.
         auto* executor = &_executor;
-        Record([executor, viewport]() { executor->SetScissor(viewport.X, viewport.Y, viewport.Width, viewport.Height); });
+        RecordState([executor, viewport]() { executor->SetScissor(viewport.X, viewport.Y, viewport.Width, viewport.Height); });
     }
 
     void WebGL2GraphicsDevice::BindTexture(TextureRegister registerType, ITextureBase* texture)
@@ -764,13 +788,13 @@ namespace TEN::Renderer::Native::WebGL2
         auto* native = GetNative(texture);
         auto* executor = &_executor;
         int reg = (int)registerType;
-        Record([executor, native, reg]() { executor->SetTexture(STAGE_PIXEL, reg, native); });
+        RecordState([executor, native, reg]() { executor->SetTexture(STAGE_PIXEL, reg, native); });
     }
 
     void WebGL2GraphicsDevice::BindSamplers(bool pointFilter)
     {
         auto* executor = &_executor;
-        Record([executor, pointFilter]() { executor->SetSamplers(pointFilter); });
+        RecordState([executor, pointFilter]() { executor->SetSamplers(pointFilter); });
     }
 
     void WebGL2GraphicsDevice::UnbindTexture(ShaderStage stage, TextureRegister registerType)
@@ -778,7 +802,7 @@ namespace TEN::Renderer::Native::WebGL2
         auto* executor = &_executor;
         int reg = (int)registerType;
         int stageIndex = GetStageIndex(stage);
-        Record([executor, stageIndex, reg]() { executor->SetTexture(stageIndex, reg, nullptr); });
+        RecordState([executor, stageIndex, reg]() { executor->SetTexture(stageIndex, reg, nullptr); });
     }
 
     std::unique_ptr<IConstantBuffer> WebGL2GraphicsDevice::CreateConstantBuffer(int size, std::string name)
@@ -789,7 +813,7 @@ namespace TEN::Renderer::Native::WebGL2
         Record([native]()
         {
             glGenBuffers(1, &native->Buffer);
-            glBindBuffer(GL_UNIFORM_BUFFER, native->Buffer);
+            BindUniformBufferTarget(native->Buffer);
             glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)native->Data.size(), nullptr, GL_DYNAMIC_DRAW);
             native->BufferSize = (int)native->Data.size();
         });
@@ -809,7 +833,7 @@ namespace TEN::Renderer::Native::WebGL2
 
         auto* native = buffer->GetNativeBuffer();
         auto* executor = &_executor;
-        Record([executor, native, copy = std::move(copy)]() mutable { executor->UpdateConstantBuffer(native, copy); });
+        RecordState([executor, native, copy = std::move(copy)]() mutable { executor->UpdateConstantBuffer(native, copy); });
     }
 
     void WebGL2GraphicsDevice::BindConstantBuffer(ShaderStage shaderStage, ConstantBufferRegister constantBufferType, IConstantBuffer* buffer)
@@ -819,7 +843,7 @@ namespace TEN::Renderer::Native::WebGL2
         auto* executor = &_executor;
         int stageIndex = GetStageIndex(shaderStage);
         int reg = (int)constantBufferType;
-        Record([executor, stageIndex, reg, native]() { executor->SetConstantBuffer(stageIndex, reg, native); });
+        RecordState([executor, stageIndex, reg, native]() { executor->SetConstantBuffer(stageIndex, reg, native); });
     }
 
     std::unique_ptr<IStructuredBuffer> WebGL2GraphicsDevice::CreateStructuredBuffer(int stride, int elementCount, std::wstring name)
@@ -873,13 +897,13 @@ namespace TEN::Renderer::Native::WebGL2
         auto* executor = &_executor;
         int stageIndex = GetStageIndex(shaderStage);
         int reg = (int)registerType;
-        Record([executor, stageIndex, reg, native]() { executor->SetTexture(stageIndex, reg, native); });
+        RecordState([executor, stageIndex, reg, native]() { executor->SetTexture(stageIndex, reg, native); });
     }
 
     void WebGL2GraphicsDevice::DrawIndexedTriangles(int count, int baseIndex, int baseVertex)
     {
         auto* executor = &_executor;
-        Record([executor, count, baseIndex, baseVertex]() { executor->DrawIndexed(count, baseIndex, baseVertex, 0); });
+        RecordState([executor, count, baseIndex, baseVertex]() { executor->DrawIndexed(count, baseIndex, baseVertex, 0); });
     }
 
     void WebGL2GraphicsDevice::DrawIndexedInstancedTriangles(int count, int instances, int baseIndex, int baseVertex)
@@ -1001,7 +1025,7 @@ namespace TEN::Renderer::Native::WebGL2
             topology = GL_LINES;
 
         auto* executor = &_executor;
-        Record([executor, topology]() { executor->SetPrimitiveType(topology); });
+        RecordState([executor, topology]() { executor->SetPrimitiveType(topology); });
     }
 
     void WebGL2GraphicsDevice::SetInputLayout(IInputLayout* inputLayout)
@@ -1009,7 +1033,7 @@ namespace TEN::Renderer::Native::WebGL2
         auto* layout = static_cast<WebGL2InputLayout*>(inputLayout);
         auto* native = (layout != nullptr) ? layout->GetNativeLayout() : nullptr;
         auto* executor = &_executor;
-        Record([executor, native]() { executor->SetInputLayout(native); });
+        RecordState([executor, native]() { executor->SetInputLayout(native); });
     }
 
     std::unique_ptr<IInputLayout> WebGL2GraphicsDevice::CreateInputLayout(std::vector<RendererInputLayoutField> fields, IShader* shader)
@@ -1113,6 +1137,7 @@ namespace TEN::Renderer::Native::WebGL2
             _maxAnisotropy, maxBlockSize, _parallelShaderCompile), LogLevel::Info);
 
         _executor.Initialize(&_shaders, _floatLinear, _maxAnisotropy);
+        _queue.SetFlush(&Executor::FlushPendingDrawOf, &_executor);
     }
 
     void WebGL2GraphicsDevice::Initialize()
@@ -1261,12 +1286,12 @@ namespace TEN::Renderer::Native::WebGL2
         if (shaderStage == ShaderStage::VertexShader && (webShader->VertexStage != nullptr || forceNull))
         {
             auto* stage = webShader->VertexStage;
-            Record([executor, stage, metrics, hasMetrics]() { executor->SetShaderStage(STAGE_VERTEX, stage, hasMetrics ? metrics.data() : nullptr); });
+            RecordState([executor, stage, metrics, hasMetrics]() { executor->SetShaderStage(STAGE_VERTEX, stage, hasMetrics ? metrics.data() : nullptr); });
         }
         else if (shaderStage == ShaderStage::PixelShader && (webShader->PixelStage != nullptr || forceNull))
         {
             auto* stage = webShader->PixelStage;
-            Record([executor, stage, metrics, hasMetrics]() { executor->SetShaderStage(STAGE_PIXEL, stage, hasMetrics ? metrics.data() : nullptr); });
+            RecordState([executor, stage, metrics, hasMetrics]() { executor->SetShaderStage(STAGE_PIXEL, stage, hasMetrics ? metrics.data() : nullptr); });
         }
     }
 
@@ -1303,7 +1328,7 @@ namespace TEN::Renderer::Native::WebGL2
     void WebGL2GraphicsDevice::SetViewport(RendererViewport viewport)
     {
         auto* executor = &_executor;
-        Record([executor, viewport]() { executor->SetViewport(viewport); });
+        RecordState([executor, viewport]() { executor->SetViewport(viewport); });
     }
 
     Vector3 WebGL2GraphicsDevice::Unproject(Vector3 position, Matrix projection, Matrix view, Matrix world)
@@ -1354,6 +1379,16 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned int TENWebGetFrameCount()
 {
     auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
     return (device != nullptr) ? device->GetPresentedFrameCount() : 0;
+}
+
+// Where frames take their time, totals since the start, for a page to report: 0 the main
+// thread's milliseconds running frames, 1 the commands it ran, 2 the milliseconds the engine
+// waited for it to finish a frame before handing over the next; from 3, the executor's
+// counts of WebGL work in the order of ExecutorCount.
+extern "C" EMSCRIPTEN_KEEPALIVE double TENWebGetFrameStat(int stat)
+{
+    auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
+    return (device != nullptr) ? device->GetFrameStat(stat) : 0.0;
 }
 
 #endif

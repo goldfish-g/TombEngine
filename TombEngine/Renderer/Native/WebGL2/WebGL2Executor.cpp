@@ -3,6 +3,8 @@
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
+#include <emscripten/em_asm.h>
+
 #include "Specific/trutils.h"
 
 namespace TEN::Renderer::Native::WebGL2
@@ -15,6 +17,56 @@ namespace TEN::Renderer::Native::WebGL2
 
     constexpr GLenum TEXTURE_MAX_ANISOTROPY = 0x84FE;
     constexpr auto	 ZERO_UNIFORM_BUFFER_SIZE = 65536;
+
+    // What SelectTextureUnit and BindUniformBufferTarget last set; -1: unknown.
+    static int	 SelectedTextureUnit  = -1;
+    static GLint BoundUniformBuffer	  = -1;
+
+    void SelectTextureUnit(int unit)
+    {
+        if (SelectedTextureUnit == unit)
+            return;
+
+        glActiveTexture(GL_TEXTURE0 + unit);
+        SelectedTextureUnit = unit;
+    }
+
+    void BindUniformBufferTarget(GLuint buffer)
+    {
+        if (BoundUniformBuffer == (GLint)buffer)
+            return;
+
+        glBindBuffer(GL_UNIFORM_BUFFER, buffer);
+        BoundUniformBuffer = (GLint)buffer;
+    }
+
+    void BindUniformBufferBase(int index, GLuint buffer)
+    {
+        glBindBufferBase(GL_UNIFORM_BUFFER, index, buffer);
+        BoundUniformBuffer = (GLint)buffer;
+    }
+
+    void ForgetUniformBuffer(GLuint buffer)
+    {
+        if (BoundUniformBuffer == (GLint)buffer)
+            BoundUniformBuffer = -1;
+    }
+
+    static bool IsSameBlendState(const BlendState& a, const BlendState& b)
+    {
+        return (a.Enable == b.Enable && a.SrcColor == b.SrcColor && a.DstColor == b.DstColor && a.OpColor == b.OpColor &&
+                a.SrcAlpha == b.SrcAlpha && a.DstAlpha == b.DstAlpha && a.OpAlpha == b.OpAlpha);
+    }
+
+    static bool IsSameDepthState(const DepthStencilState& a, const DepthStencilState& b)
+    {
+        return (a.Enable == b.Enable && a.Write == b.Write && a.Func == b.Func);
+    }
+
+    static bool IsSameRasterState(const RasterState& a, const RasterState& b)
+    {
+        return (a.CullFace == b.CullFace && a.Scissor == b.Scissor);
+    }
 
     static const char* SPRITE_VERTEX_SHADER = R"(#version 300 es
 layout(location = 0) in vec2 inPosition;
@@ -132,6 +184,9 @@ void main()
         _shaders = shaders;
         _floatLinear = floatLinear;
 
+        // A page can turn draw merging off (see DrawIndexed), to compare.
+        _mergeDraws = !EM_ASM_INT({ return Module['tenWebNoDrawMerging'] ? 1 : 0; });
+
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
 
@@ -165,7 +220,7 @@ void main()
 
         auto zeroData = std::vector<unsigned char>(ZERO_UNIFORM_BUFFER_SIZE);
         glGenBuffers(1, &_zeroUniformBuffer);
-        glBindBuffer(GL_UNIFORM_BUFFER, _zeroUniformBuffer);
+        BindUniformBufferTarget(_zeroUniformBuffer);
         glBufferData(GL_UNIFORM_BUFFER, ZERO_UNIFORM_BUFFER_SIZE, zeroData.data(), GL_STATIC_DRAW);
 
         // Direct3D's sampler states: the engine's point wrap one (base level only),
@@ -195,7 +250,7 @@ void main()
         _streamNative.Buffer = _streamBuffer;
 
         glGenBuffers(1, &_smaaBuffer.Buffer);
-        glBindBuffer(GL_UNIFORM_BUFFER, _smaaBuffer.Buffer);
+        BindUniformBufferTarget(_smaaBuffer.Buffer);
         glBufferData(GL_UNIFORM_BUFFER, 16, nullptr, GL_DYNAMIC_DRAW);
         _smaaBuffer.BufferSize = 16;
         _smaaBuffer.Data.resize(16);
@@ -261,30 +316,51 @@ void main()
 
     void Executor::SetBlendState(const BlendState& state)
     {
+        if (IsSameBlendState(_blend, state))
+            return;
+
+        FlushPendingDraw();
         _blend = state;
         _blendDirty = true;
     }
 
     void Executor::SetDepthState(const DepthStencilState& state)
     {
+        if (IsSameDepthState(_depth, state))
+            return;
+
+        FlushPendingDraw();
         _depth = state;
         _depthDirty = true;
     }
 
     void Executor::SetRasterState(const RasterState& state)
     {
+        if (IsSameRasterState(_raster, state))
+            return;
+
+        FlushPendingDraw();
         _raster = state;
         _rasterDirty = true;
     }
 
     void Executor::SetViewport(const RendererViewport& viewport)
     {
+        if (viewport.X == _viewport.X && viewport.Y == _viewport.Y && viewport.Width == _viewport.Width &&
+            viewport.Height == _viewport.Height && viewport.MinDepth == _viewport.MinDepth && viewport.MaxDepth == _viewport.MaxDepth)
+            return;
+
+        FlushPendingDraw();
         _viewport = viewport;
         _viewportDirty = true;
     }
 
     void Executor::SetScissor(int left, int top, int right, int bottom)
     {
+        if (_scissor[0] == left && _scissor[1] == top && _scissor[2] == right && _scissor[3] == bottom)
+            return;
+
+        FlushPendingDraw();
         _scissor[0] = left;
         _scissor[1] = top;
         _scissor[2] = right;
@@ -294,17 +370,29 @@ void main()
 
     void Executor::SetPrimitiveType(GLenum topology)
     {
+        if (_topology == topology)
+            return;
+
+        FlushPendingDraw();
         _topology = topology;
     }
 
     void Executor::SetInputLayout(NativeInputLayout* layout)
     {
+        if (_inputLayout == layout)
+            return;
+
+        FlushPendingDraw();
         _inputLayout = layout;
         _inputsDirty = true;
     }
 
     void Executor::SetVertexBuffer(NativeBuffer* buffer, int stride)
     {
+        if (_vertexBuffer == buffer && _vertexStride == stride)
+            return;
+
+        FlushPendingDraw();
         _vertexBuffer = buffer;
         _vertexStride = stride;
         _inputsDirty = true;
@@ -312,11 +400,21 @@ void main()
 
     void Executor::SetIndexBuffer(NativeBuffer* buffer)
     {
+        if (_indexBuffer == buffer)
+            return;
+
+        FlushPendingDraw();
         _indexBuffer = buffer;
     }
 
     void Executor::SetShaderStage(int stage, const ShaderStageInfo* info, const float* smaaMetrics)
     {
+        bool metricsChange = (info != nullptr && info->UsesSmaaMetrics && smaaMetrics != nullptr &&
+                              memcmp(_smaaMetrics, smaaMetrics, sizeof(_smaaMetrics)) != 0);
+        if (_stages[stage] == info && !metricsChange)
+            return;
+
+        FlushPendingDraw();
         _stages[stage] = info;
 
         if (info != nullptr && info->UsesSmaaMetrics && smaaMetrics != nullptr &&
@@ -330,8 +428,11 @@ void main()
 
     void Executor::SetConstantBuffer(int stage, int reg, NativeConstantBuffer* buffer)
     {
-        if (reg >= 0 && reg < MAX_CONSTANT_BUFFER_REGISTERS)
-            _constantBuffers[stage][reg] = buffer;
+        if (reg < 0 || reg >= MAX_CONSTANT_BUFFER_REGISTERS || _constantBuffers[stage][reg] == buffer)
+            return;
+
+        FlushPendingDraw();
+        _constantBuffers[stage][reg] = buffer;
     }
 
     void Executor::SetTexture(int stage, int reg, NativeTexture* texture)
@@ -343,11 +444,22 @@ void main()
         if (texture != nullptr && IsBoundAsOutput(texture))
             texture = nullptr;
 
+        if (_textures[stage][reg] == texture)
+            return;
+
+        FlushPendingDraw();
         _textures[stage][reg] = texture;
     }
 
     void Executor::SetSamplers(bool pointFilter)
     {
+        // Slots s1-s6 come from pointFilter alone.
+        if (_samplerFilter == (int)pointFilter)
+            return;
+
+        FlushPendingDraw();
+        _samplerFilter = (int)pointFilter;
+
         // The engine's slots s1-s6, as in Samplers.hlsli. s6, the shadow map
         // comparison sampler, isn't sampled with: compile_shaders.py turns the
         // comparison into texel reads.
@@ -409,6 +521,7 @@ void main()
             _samplers[reg] = 0;
             _pointSamplers[reg] = 0;
         }
+        _samplerFilter = -1;
 
         _inputLayout = nullptr;
         _vertexBuffer = nullptr;
@@ -609,7 +722,7 @@ void main()
         if (buffer.UploadedVersion == buffer.Version && buffer.UploadedLayout == &layout)
             return;
 
-        glBindBuffer(GL_UNIFORM_BUFFER, buffer.Buffer);
+        BindUniformBufferTarget(buffer.Buffer);
 
         bool full = (buffer.UploadedLayout != &layout);
         if (buffer.BufferSize < layout.Size)
@@ -632,7 +745,10 @@ void main()
             // partial updates of large buffers (bones, objects) would do.
             int bytes = std::min(std::min(available, layout.Size), full ? available : buffer.DirtyBytes);
             if (bytes > 0)
+            {
                 glBufferSubData(GL_UNIFORM_BUFFER, 0, bytes, buffer.Data.data());
+                Counts[(int)ExecutorCount::BufferUploads]++;
+            }
         }
         else
         {
@@ -644,6 +760,7 @@ void main()
             }
 
             glBufferSubData(GL_UNIFORM_BUFFER, 0, layout.Size, _repackBuffer.data());
+            Counts[(int)ExecutorCount::BufferUploads]++;
         }
 
         buffer.UploadedVersion = buffer.Version;
@@ -670,7 +787,8 @@ void main()
 
             if (_boundUniformBuffers[block.Register] != id)
             {
-                glBindBufferBase(GL_UNIFORM_BUFFER, block.Register, id);
+                BindUniformBufferBase(block.Register, id);
+                Counts[(int)ExecutorCount::BufferBinds]++;
                 _boundUniformBuffers[block.Register] = id;
             }
         }
@@ -694,9 +812,10 @@ void main()
 
         if (_boundTextures[unit] != texture)
         {
-            glActiveTexture(GL_TEXTURE0 + unit);
+            SelectTextureUnit(unit);
             glBindTexture(target, texture);
             _boundTextures[unit] = texture;
+            Counts[(int)ExecutorCount::TextureBinds]++;
         }
 
         if (_boundSamplers[unit] != sampler)
@@ -752,6 +871,7 @@ void main()
         if (!_inputsDirty && _inputsProgram == &program && _inputsBaseVertex == baseVertex)
             return;
 
+        Counts[(int)ExecutorCount::InputSetups]++;
         GLuint vertexBuffer = (_vertexBuffer != nullptr) ? _vertexBuffer->Buffer : 0;
         glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
 
@@ -784,6 +904,7 @@ void main()
                     _enabledAttributes[location] = true;
                 }
 
+                Counts[(int)ExecutorCount::AttributePointers]++;
                 // WebGL 2 has no base vertex for indexed draws: the attributes start there instead.
                 auto offset = (const void*)(intptr_t)(element->Offset + baseVertex * _vertexStride);
                 switch (element->Format)
@@ -832,7 +953,7 @@ void main()
         glDisable(GL_SCISSOR_TEST);
         glViewport(0, 0, view->Width, view->Height);
         glUseProgram(_srgbCopyProgram);
-        glActiveTexture(GL_TEXTURE0);
+        SelectTextureUnit(0);
         glBindTexture(GL_TEXTURE_2D, parent->Texture);
         glBindSampler(0, _fetchSampler);
         glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -880,6 +1001,7 @@ void main()
         {
             glUseProgram(program->Id);
             _currentProgram = program->Id;
+            Counts[(int)ExecutorCount::ProgramSwitches]++;
             _inputsDirty = true;
         }
 
@@ -894,12 +1016,47 @@ void main()
 
     void Executor::DrawIndexed(int count, int baseIndex, int baseVertex, int instances)
     {
+        if (instances > 0 || !_mergeDraws)
+        {
+            FlushPendingDraw();
+            IssueDrawIndexed(count, baseIndex, baseVertex, instances);
+            return;
+        }
+
+        // Indices following on from the draw held back, with the same base vertex and nothing
+        // changed in between: the same triangles in the same order, as one draw.
+        if (_pendingCount > 0 && baseVertex == _pendingBaseVertex && baseIndex == _pendingBaseIndex + _pendingCount)
+        {
+            _pendingCount += count;
+            Counts[(int)ExecutorCount::MergedDraws]++;
+            return;
+        }
+
+        FlushPendingDraw();
+        _pendingCount = count;
+        _pendingBaseIndex = baseIndex;
+        _pendingBaseVertex = baseVertex;
+    }
+
+    void Executor::FlushPendingDraw()
+    {
+        if (_pendingCount == 0)
+            return;
+
+        int count = _pendingCount;
+        _pendingCount = 0;
+        IssueDrawIndexed(count, _pendingBaseIndex, _pendingBaseVertex, 0);
+    }
+
+    void Executor::IssueDrawIndexed(int count, int baseIndex, int baseVertex, int instances)
+    {
         if (_indexBuffer == nullptr || !PrepareDraw(baseVertex))
             return;
 
         if (_boundElementBuffer != _indexBuffer->Buffer)
             BindElementBufferForUpload(_indexBuffer->Buffer);
 
+        Counts[(int)ExecutorCount::Draws]++;
         auto offset = (const void*)(intptr_t)(baseIndex * sizeof(int));
         if (instances > 0)
             glDrawElementsInstanced(_topology, count, GL_UNSIGNED_INT, offset, instances);
@@ -911,6 +1068,8 @@ void main()
     {
         if (!PrepareDraw(0))
             return;
+
+        Counts[(int)ExecutorCount::Draws]++;
 
         if (instances > 0)
             glDrawArraysInstanced(_topology, baseVertex, count, instances);
@@ -1107,6 +1266,12 @@ void main()
         if (buffer == nullptr)
             return;
 
+        // The engine writes buffers again with what they hold (materials, alpha test): that
+        // changes nothing, and uploads nothing.
+        if (buffer->Data.size() >= data.size() && memcmp(buffer->Data.data(), data.data(), data.size()) == 0)
+            return;
+
+        FlushPendingDraw();
         if (buffer->Data.size() < data.size())
             buffer->Data.resize(data.size());
 
