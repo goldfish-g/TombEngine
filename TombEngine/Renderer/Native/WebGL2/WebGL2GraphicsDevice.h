@@ -191,6 +191,8 @@ namespace TEN::Renderer::Native::WebGL2
         int GetScreenWidth() override;
         int GetScreenHeight() override;
         int GetMaxConstantBufferSize() override;
+        bool CopyDepthToColor(IDepthTarget* source, IRenderTarget2D* target) override;
+        void SetDepthBias(float units, float slope) override;
     };
 
     // Called by the page's main loop (see Specific/EngineMain.cpp).

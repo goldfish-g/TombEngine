@@ -27,6 +27,10 @@ namespace TEN::Renderer
 		TENLog("Preparing renderer...", LogLevel::Info);
 
 		_skinVertexBackups.clear();
+		_levelHasEmissive = false;
+		_levelHasFastAlphaBlend = false;
+		for (const auto& material : g_Level.Materials)
+			_levelHasEmissive |= material.HasEmissiveMap;
 		_lastBlendMode = BlendMode::Unknown;
 		_lastCullMode = CullMode::Unknown;
 		_lastDepthState = DepthState::Unknown;
@@ -433,6 +437,7 @@ namespace TEN::Renderer
 
 				bucket.Animated = levelBucket.animated;
 				bucket.BlendMode = (BlendMode)levelBucket.blendMode;
+				_levelHasFastAlphaBlend |= (bucket.BlendMode == BlendMode::FastAlphaBlend);
 				bucket.MaterialIndex = levelBucket.materialIndex;
 				bucket.Texture = levelBucket.texture;
 				bucket.StartVertex = lastVertex;
@@ -921,6 +926,7 @@ namespace TEN::Renderer
 			bucket.Animated = levelBucket->animated;
 			bucket.Texture = levelBucket->texture;
 			bucket.BlendMode = (BlendMode)levelBucket->blendMode;
+			_levelHasFastAlphaBlend |= (bucket.BlendMode == BlendMode::FastAlphaBlend);
 			bucket.MaterialIndex = levelBucket->materialIndex;
 			bucket.StartVertex = *lastVertex;
 			bucket.StartIndex = *lastIndex;

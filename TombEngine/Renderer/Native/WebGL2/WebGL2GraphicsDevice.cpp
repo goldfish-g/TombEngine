@@ -963,6 +963,24 @@ namespace TEN::Renderer::Native::WebGL2
         });
     }
 
+    void WebGL2GraphicsDevice::SetDepthBias(float units, float slope)
+    {
+        auto* executor = &_executor;
+        RecordState([executor, units, slope]() { executor->SetDepthBias(units, slope); });
+    }
+
+    bool WebGL2GraphicsDevice::CopyDepthToColor(IDepthTarget* source, IRenderTarget2D* target)
+    {
+        auto* depth = GetNative(source);
+        auto* color = GetNative(target);
+        if (depth == nullptr || color == nullptr)
+            return false;
+
+        auto* executor = &_executor;
+        Record([executor, depth, color]() { executor->CopyDepthToColor(depth, color); });
+        return true;
+    }
+
     void WebGL2GraphicsDevice::BindRenderTarget(IRenderTarget2D* renderTarget, IDepthTarget* depthTarget)
     {
         BindRenderTargetsInternal({ GetNative(renderTarget) }, { 0 }, GetNative(depthTarget), 0);

@@ -121,6 +121,17 @@ void main()
 }
 )";
 
+    // Copies a depth texture as it is into a single-channel float target (CopyDepthToColor).
+    static const char* DEPTH_COPY_PIXEL_SHADER = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D source;
+out highp float outDepth;
+void main()
+{
+    outDepth = texelFetch(source, ivec2(gl_FragCoord.xy), 0).r;
+}
+)";
+
     GLuint Executor::CreateSampler(GLint minFilter, GLint magFilter, GLint wrap, float maxLod, float anisotropy)
     {
         GLuint sampler = 0;
@@ -244,6 +255,10 @@ void main()
         _srgbCopyProgram = CreateInternalProgram(FULLSCREEN_VERTEX_SHADER, SRGB_COPY_PIXEL_SHADER);
         glUseProgram(_srgbCopyProgram);
         glUniform1i(glGetUniformLocation(_srgbCopyProgram, "source"), 0);
+
+        _depthCopyProgram = CreateInternalProgram(FULLSCREEN_VERTEX_SHADER, DEPTH_COPY_PIXEL_SHADER);
+        glUseProgram(_depthCopyProgram);
+        glUniform1i(glGetUniformLocation(_depthCopyProgram, "source"), 0);
         glUseProgram(0);
 
         glGenBuffers(1, &_streamBuffer);
@@ -295,6 +310,7 @@ void main()
         _depthDirty = true;
         _rasterDirty = true;
         _viewportDirty = true;
+        _depthBiasDirty = true;
         _scissorDirty = true;
         _inputsDirty = true;
         _currentProgram = 0xFFFFFFFF;
@@ -332,6 +348,17 @@ void main()
         FlushPendingDraw();
         _depth = state;
         _depthDirty = true;
+    }
+
+    void Executor::SetDepthBias(float units, float slope)
+    {
+        if (units == _depthBiasUnits && slope == _depthBiasSlope)
+            return;
+
+        FlushPendingDraw();
+        _depthBiasUnits = units;
+        _depthBiasSlope = slope;
+        _depthBiasDirty = true;
     }
 
     void Executor::SetRasterState(const RasterState& state)
@@ -703,6 +730,21 @@ void main()
             _rasterDirty = false;
         }
 
+        if (_depthBiasDirty)
+        {
+            if (_depthBiasUnits != 0.0f || _depthBiasSlope != 0.0f)
+            {
+                glEnable(GL_POLYGON_OFFSET_FILL);
+                glPolygonOffset(_depthBiasSlope, _depthBiasUnits);
+            }
+            else
+            {
+                glDisable(GL_POLYGON_OFFSET_FILL);
+            }
+
+            _depthBiasDirty = false;
+        }
+
         if (_viewportDirty)
         {
             glViewport(_viewport.X, _viewport.Y, std::max(0, _viewport.Width), std::max(0, _viewport.Height));
@@ -959,6 +1001,31 @@ void main()
         glDrawArrays(GL_TRIANGLES, 0, 3);
 
         view->ViewGeneration = parent->Generation;
+        InvalidateGLState();
+    }
+
+    void Executor::CopyDepthToColor(NativeTexture* depth, NativeTexture* target)
+    {
+        if (depth == nullptr || target == nullptr || depth->Texture == 0 || _depthCopyProgram == 0)
+            return;
+
+        NativeTexture* targets[1] = { target };
+        int layers[1] = { 0 };
+        BindFramebuffer(GetFramebuffer(targets, layers, 1, nullptr, 0));
+        SetDrawBufferMask(_currentFramebuffer, 1, 1u);
+
+        glDisable(GL_BLEND);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, target->Width, target->Height);
+        glUseProgram(_depthCopyProgram);
+        SelectTextureUnit(0);
+        glBindTexture(GL_TEXTURE_2D, depth->Texture);
+        glBindSampler(0, _fetchSampler);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        target->Generation++;
         InvalidateGLState();
     }
 

@@ -334,6 +334,9 @@ namespace TEN::Renderer
 		std::unique_ptr<IVertexBuffer> _fullscreenTriangleVertexBuffer;
 
 		bool _doingFullscreenPass = false;
+		bool _levelHasEmissive = false; // Some material of the level glows (has an emissive map): the G-buffer pass draws it.
+		bool _levelHasFastAlphaBlend = false; // Some face is drawn in the G-buffer pass only, as depth (it hides what is behind).
+		bool _gBufferGlowOnly = false; // The late G-buffer pass of the browser build (see RenderScene).
 
 		// SSAO
 
@@ -589,8 +592,18 @@ namespace TEN::Renderer
 			matrix = matrix * _currentMirror->ReflectionMatrix;
 		}
 
+		// The browser build's late G-buffer pass draws only what glows (see RenderScene): what is
+		// drawn with a material that has an emissive map, the only thing that writes its emissive target.
+		inline bool IsSkippedAsNotGlowing() const
+		{
+			return (_gBufferGlowOnly && ((_stPerDraw.MaterialTypeAndFlags >> 10) & 1) == 0);
+		}
+
 		inline void DrawIndexedTriangles(int count, int baseIndex, int baseVertex)
 		{
+			if (IsSkippedAsNotGlowing())
+				return;
+
             FlushPerDrawBuffer();
 			_graphicsDevice->DrawIndexedTriangles(count, baseIndex, baseVertex);
 			_numTriangles += count / 3;
@@ -599,6 +612,9 @@ namespace TEN::Renderer
 
 		inline void DrawIndexedInstancedTriangles(int count, int instances, int baseIndex, int baseVertex)
 		{
+			if (IsSkippedAsNotGlowing())
+				return;
+
             FlushPerDrawBuffer();
 			_graphicsDevice->DrawIndexedInstancedTriangles(count, instances, baseIndex, baseVertex);
 			_numTriangles += (count / 3 * instances) * (count % 4 == 0 ? 2 : 1);
@@ -607,6 +623,9 @@ namespace TEN::Renderer
 
 		inline void DrawInstancedTriangles(int count, int instances, int baseVertex)
 		{
+			if (IsSkippedAsNotGlowing())
+				return;
+
             FlushPerDrawBuffer();
 			_graphicsDevice->DrawInstancedTriangles(count, instances, baseVertex);
 			_numTriangles += (count / 3 * instances) * (count % 4 == 0 ? 2 : 1);
@@ -615,6 +634,9 @@ namespace TEN::Renderer
 
 		inline void DrawTriangles(int count, int baseVertex)
 		{
+			if (IsSkippedAsNotGlowing())
+				return;
+
             FlushPerDrawBuffer();
 			_graphicsDevice->DrawTriangles(count, baseVertex);
 			_numTriangles += count / 3;

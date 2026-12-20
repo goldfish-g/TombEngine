@@ -124,12 +124,15 @@ namespace TEN::Renderer::Native::WebGL2
         RasterState		  _raster	= {};
         RendererViewport  _viewport = {};
         int				  _scissor[4] = {}; // Left, top, right, bottom.
+        float			  _depthBiasUnits = 0.0f; // glPolygonOffset (SetDepthBias): none.
+        float			  _depthBiasSlope = 0.0f;
 
         // What GL has, to skip calls that change nothing.
         bool   _framebufferDirty = true;
         bool   _blendDirty		 = true;
         bool   _depthDirty		 = true;
         bool   _rasterDirty		 = true;
+        bool   _depthBiasDirty	 = true;
         bool   _viewportDirty	 = true;
         bool   _scissorDirty	 = true;
         bool   _inputsDirty		 = true;
@@ -161,6 +164,7 @@ namespace TEN::Renderer::Native::WebGL2
         GLuint _spriteProgram	 = 0;
         GLint  _spriteViewportLocation = -1;
         GLuint _srgbCopyProgram	 = 0;
+        GLuint _depthCopyProgram = 0;
         GLuint _streamBuffer	 = 0;
         NativeBuffer		 _streamNative = {};
         NativeConstantBuffer _smaaBuffer   = {};
@@ -199,6 +203,7 @@ namespace TEN::Renderer::Native::WebGL2
         void SetBlendState(const BlendState& state);
         void SetDepthState(const DepthStencilState& state);
         void SetRasterState(const RasterState& state);
+        void SetDepthBias(float units, float slope);
         void SetViewport(const RendererViewport& viewport);
         void SetScissor(int left, int top, int right, int bottom);
         void SetPrimitiveType(GLenum topology);
@@ -232,6 +237,11 @@ namespace TEN::Renderer::Native::WebGL2
         void ClearColor(NativeTexture* target, int layer, const float* color);
         void ClearDepthStencil(NativeTexture* target, int layer, bool depth, bool stencil, float depthValue, int stencilValue);
         void CopyTexture(NativeTexture* source, NativeTexture* destination);
+
+        // Copies a depth texture into a single-channel float render target, the depth as it is
+        // (Direct3D's z / w, which the converted shaders keep).
+        void CopyDepthToColor(NativeTexture* depth, NativeTexture* target);
+
         void Present(NativeTexture* backBuffer);
         void UpdateConstantBuffer(NativeConstantBuffer* buffer, std::vector<unsigned char>& data);
         void ReadPixels(NativeTexture* source, std::vector<unsigned char>& pixels);

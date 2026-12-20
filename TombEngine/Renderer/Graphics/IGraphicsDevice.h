@@ -146,6 +146,14 @@ namespace TEN::Renderer::Graphics
 		// in WebGL 2 down to 16 KB on some devices. Instanced draws are batched to fit.
 		virtual int GetMaxConstantBufferSize() { return 65536; }
 
+		// Copies the depth of a depth target into a single-channel float render target, as
+		// the G-buffer pass writes it (z / w). False where the device can't (Direct3D 11 here).
+		virtual bool CopyDepthToColor(IDepthTarget* source, IRenderTarget2D* target) { return false; }
+
+		// Moves what is drawn toward the viewer in depth (glPolygonOffset), for a pass that draws again
+		// what an earlier one drew, with other shaders. 0, 0: none. Not on Direct3D 11 here.
+		virtual void SetDepthBias(float units, float slope) {}
+
 		virtual ~IGraphicsDevice() = default;
 	};
 }

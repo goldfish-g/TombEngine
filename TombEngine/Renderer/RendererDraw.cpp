@@ -5,6 +5,10 @@
 #include <execution>
 #include <filesystem>
 
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+#include <emscripten/em_asm.h>
+#endif
+
 #include "ConstantBuffers/CameraMatrixBuffer.h"
 #include "Game/Animation/Animation.h"
 #include "Game/camera.h"
@@ -2351,10 +2355,30 @@ namespace TEN::Renderer
 		_graphicsDevice->BindRenderTargets(gbuffer, _renderTarget->GetDepthTarget());
 
 		// Render G-Buffer pass.
-		DoRenderPass(RendererPass::GBuffer, view, true);
+		bool ambientOcclusion = g_GameFlow->GetSettings()->Graphics.AmbientOcclusion && g_Configuration.EnableAmbientOcclusion;
+		bool gBufferPass = true;
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+		// It draws everything a second time, which costs too much in WebGL on phones. Without
+		// ambient occlusion, which reads its normals before the opaque pass, its depth and emissive
+		// targets are only read after that pass: the depth (z / w) is then copied from the main depth
+		// buffer the opaque pass fills, and the emissive target drawn with what glows only (below).
+		// Levels with faces only that pass draws (fast alpha blend: depth, no color) keep it, and a page can.
+		static bool keepGBufferPass = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebKeepGBufferPass'] ? 1 : 0; });
+		gBufferPass = keepGBufferPass || ambientOcclusion || _levelHasFastAlphaBlend;
+
+		static int lastGBufferPass = -1;
+		if (lastGBufferPass != (int)gBufferPass)
+		{
+			TENLog(fmt::format("G-buffer pass: {} (ambient occlusion {}, fast alpha blend faces {}, page keeps it {}).",
+				gBufferPass ? "drawn" : (_levelHasEmissive ? "depth copied, what glows drawn after" : "depth copied"), ambientOcclusion, _levelHasFastAlphaBlend, keepGBufferPass), LogLevel::Info);
+			lastGBufferPass = (int)gBufferPass;
+		}
+#endif
+		if (gBufferPass)
+			DoRenderPass(RendererPass::GBuffer, view, true);
 
 		// Calculate ambient occlusion.
-		if (g_GameFlow->GetSettings()->Graphics.AmbientOcclusion && g_Configuration.EnableAmbientOcclusion)
+		if (ambientOcclusion)
 			CalculateSSAO(view);
 
 		_graphicsDevice->SetPrimitiveType(PrimitiveType::TriangleList);
@@ -2367,6 +2391,31 @@ namespace TEN::Renderer
 		_graphicsDevice->BindRenderTarget(_renderTarget->GetRenderTarget(), _renderTarget->GetDepthTarget());
 
 		DoRenderPass(RendererPass::Opaque, view, true);
+
+		// Without the G-buffer pass, its depth target gets the depth the opaque pass left, before
+		// anything reads it (soft sprites, sorted faces, distortion, depth of field), and its
+		// emissive target (glow) what glows: the pass again, drawing only that, against the depth
+		// the opaque pass left, which hides what the full pass would have hidden.
+		if (!gBufferPass && _graphicsDevice->CopyDepthToColor(_renderTarget->GetDepthTarget(), _depthRenderTarget->GetRenderTarget()))
+		{
+			if (_levelHasEmissive)
+			{
+				_graphicsDevice->BindRenderTargets(gbuffer, _renderTarget->GetDepthTarget());
+				_gBufferGlowOnly = true;
+				// Its shaders may compute depth a hair apart from the opaque pass's (nothing makes it
+				// the same across shaders): drawn slightly toward the viewer, what the opaque pass drew
+				// still passes the depth test.
+				_graphicsDevice->SetDepthBias(-8.0f, -1.0f);
+				DoRenderPass(RendererPass::GBuffer, view, true);
+				_gBufferGlowOnly = false;
+				_graphicsDevice->SetDepthBias(0.0f, 0.0f);
+			}
+
+			_graphicsDevice->BindRenderTarget(_renderTarget->GetRenderTarget(), _renderTarget->GetDepthTarget());
+			_graphicsDevice->SetViewport(view.Viewport);
+			_graphicsDevice->SetScissor(view.Viewport);
+		}
+
 		DoRenderPass(RendererPass::Additive, view, true);
 		DoRenderPass(RendererPass::Distortion, view, true);
 
