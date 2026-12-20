@@ -109,6 +109,8 @@ namespace TEN::Renderer::Native::WebGL2
         std::vector<ProgramBlock> Blocks = {};
         std::vector<ProgramUnit>  Units	 = {};
         bool					  Failed = false;
+        bool					  Pending = false; // Compiling and linking, not checked yet.
+        bool					  Prepared = false; // Started before it was first drawn with.
     };
 
     class ShaderLibrary
@@ -127,6 +129,9 @@ namespace TEN::Renderer::Native::WebGL2
 
         const BlockLayout* AddLayout(BlockLayout layout);
         bool CompileStage(ShaderStageInfo& stage);
+        void CheckStage(ShaderStageInfo& stage);
+        Program* StartProgram(const ShaderStageInfo* vertex, const ShaderStageInfo* pixel);
+        void FinishProgram(Program& program);
 
     public:
         // Largest uniform block the device takes, in bytes. Set before Load().
@@ -144,6 +149,12 @@ namespace TEN::Renderer::Native::WebGL2
         // Main thread: the linked program of a vertex and a pixel stage. Sets linked
         // when it linked one now, which leaves no program in use.
         Program* GetProgram(const ShaderStageInfo* vertex, const ShaderStageInfo* pixel, bool& linked);
+
+        // Main thread: starts compiling and linking the program of a vertex and a pixel
+        // stage without waiting for it. Browsers compile in the background (on the driver's
+        // threads with KHR_parallel_shader_compile), so a program prepared while a level
+        // loads is ready, or nearly, when first drawn with, rather than stalling that frame.
+        void PrepareProgram(const ShaderStageInfo* vertex, const ShaderStageInfo* pixel);
 
         // Main thread: deletes the GL objects.
         void Release();

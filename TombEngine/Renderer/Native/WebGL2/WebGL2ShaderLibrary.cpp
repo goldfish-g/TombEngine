@@ -3,8 +3,13 @@
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
+#include <emscripten/emscripten.h>
+
 namespace TEN::Renderer::Native::WebGL2
 {
+    // A program whose first draw waits longer than this for the browser is logged.
+    constexpr auto PROGRAM_WAIT_LOG_MS = 4.0;
+
     static GLenum GetSamplerTarget(const std::string& type)
     {
         if (type.find("2DArray") != std::string::npos)
@@ -275,6 +280,8 @@ namespace TEN::Renderer::Native::WebGL2
         return (it != _stages.end()) ? it->second.get() : nullptr;
     }
 
+    // Starts compiling the stage. Asking whether it compiled would wait for the browser, so
+    // that is asked only when a program with it fails to link (CheckStage).
     bool ShaderLibrary::CompileStage(ShaderStageInfo& stage)
     {
         if (stage.Shader != 0)
@@ -288,49 +295,91 @@ namespace TEN::Renderer::Native::WebGL2
         glShaderSource(shader, 1, &source, nullptr);
         glCompileShader(shader);
 
-        GLint status = GL_FALSE;
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
-        if (status != GL_TRUE)
-        {
-            char log[4096] = {};
-            glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-            TENLog("WebGL shader " + stage.Key + " failed to compile: " + log, LogLevel::Error);
-            glDeleteShader(shader);
-            stage.CompileFailed = true;
-            return false;
-        }
-
         stage.Shader = shader;
         return true;
     }
 
-    Program* ShaderLibrary::GetProgram(const ShaderStageInfo* vertex, const ShaderStageInfo* pixel, bool& linked)
+    void ShaderLibrary::CheckStage(ShaderStageInfo& stage)
     {
-        linked = false;
-        auto key = std::make_pair(vertex, pixel);
-        auto it = _programs.find(key);
-        if (it != _programs.end())
-            return it->second->Failed ? nullptr : it->second.get();
+        if (stage.Shader == 0)
+            return;
 
+        GLint status = GL_FALSE;
+        glGetShaderiv(stage.Shader, GL_COMPILE_STATUS, &status);
+        if (status == GL_TRUE)
+            return;
+
+        char log[4096] = {};
+        glGetShaderInfoLog(stage.Shader, sizeof(log), nullptr, log);
+        TENLog("WebGL shader " + stage.Key + " failed to compile: " + log, LogLevel::Error);
+        glDeleteShader(stage.Shader);
+        stage.Shader = 0;
+        stage.CompileFailed = true;
+    }
+
+    // Compiles the stages and links the program without waiting for the browser.
+    Program* ShaderLibrary::StartProgram(const ShaderStageInfo* vertex, const ShaderStageInfo* pixel)
+    {
         auto program = std::make_unique<Program>();
         program->Vertex = vertex;
         program->Pixel = pixel;
 
         auto* result = program.get();
-        _programs[key] = std::move(program);
-        linked = true;
+        _programs[std::make_pair(vertex, pixel)] = std::move(program);
 
         if (vertex == nullptr || pixel == nullptr ||
             !CompileStage(*(ShaderStageInfo*)vertex) || !CompileStage(*(ShaderStageInfo*)pixel))
         {
             result->Failed = true;
-            return nullptr;
+            return result;
         }
 
-        auto id = glCreateProgram();
-        glAttachShader(id, vertex->Shader);
-        glAttachShader(id, pixel->Shader);
-        glLinkProgram(id);
+        result->Id = glCreateProgram();
+        glAttachShader(result->Id, vertex->Shader);
+        glAttachShader(result->Id, pixel->Shader);
+        glLinkProgram(result->Id);
+        result->Pending = true;
+        return result;
+    }
+
+    void ShaderLibrary::PrepareProgram(const ShaderStageInfo* vertex, const ShaderStageInfo* pixel)
+    {
+        if (_programs.count(std::make_pair(vertex, pixel)) != 0)
+            return;
+
+        StartProgram(vertex, pixel)->Prepared = true;
+    }
+
+    Program* ShaderLibrary::GetProgram(const ShaderStageInfo* vertex, const ShaderStageInfo* pixel, bool& linked)
+    {
+        linked = false;
+        auto it = _programs.find(std::make_pair(vertex, pixel));
+        auto* program = (it != _programs.end()) ? it->second.get() : StartProgram(vertex, pixel);
+        if (program->Pending)
+        {
+            double started = emscripten_get_now();
+            FinishProgram(*program);
+            linked = true;
+
+            double waited = emscripten_get_now() - started;
+            if (waited >= PROGRAM_WAIT_LOG_MS)
+            {
+                TENLog(fmt::format("WebGL program {} + {}: its first draw waited {:.0f} ms for it ({}).", vertex->Key, pixel->Key,
+                    waited, program->Prepared ? "prepared before" : "not prepared"), LogLevel::Info);
+            }
+        }
+
+        return program->Failed ? nullptr : program;
+    }
+
+    // Waits for the link, then binds the program's blocks and textures. Leaves no program in use.
+    void ShaderLibrary::FinishProgram(Program& program)
+    {
+        program.Pending = false;
+        auto* result = &program;
+        auto* vertex = program.Vertex;
+        auto* pixel = program.Pixel;
+        auto id = program.Id;
 
         GLint status = GL_FALSE;
         glGetProgramiv(id, GL_LINK_STATUS, &status);
@@ -339,12 +388,14 @@ namespace TEN::Renderer::Native::WebGL2
             char log[4096] = {};
             glGetProgramInfoLog(id, sizeof(log), nullptr, log);
             TENLog("WebGL program " + vertex->Key + " + " + pixel->Key + " failed to link: " + log, LogLevel::Error);
+            CheckStage(*(ShaderStageInfo*)vertex);
+            CheckStage(*(ShaderStageInfo*)pixel);
             glDeleteProgram(id);
-            result->Failed = true;
-            return nullptr;
+            program.Id = 0;
+            program.Failed = true;
+            return;
         }
 
-        result->Id = id;
         glUseProgram(id);
 
         // Constant buffers keep their Direct3D register as binding point. A block
@@ -404,7 +455,6 @@ namespace TEN::Renderer::Native::WebGL2
         }
 
         glUseProgram(0);
-        return result;
     }
 
     void ShaderLibrary::Release()

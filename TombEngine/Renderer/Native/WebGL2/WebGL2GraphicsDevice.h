@@ -36,6 +36,7 @@ namespace TEN::Renderer::Native::WebGL2
         TextureCapabilities _textureCapabilities = {};
         bool				_floatRenderable	 = false;
         bool				_floatLinear		 = false;
+        bool				_parallelShaderCompile = false;
         float				_maxAnisotropy		 = 1.0f;
         int					_context			 = 0;
         AdapterInfo			_adapterInfo		 = {};

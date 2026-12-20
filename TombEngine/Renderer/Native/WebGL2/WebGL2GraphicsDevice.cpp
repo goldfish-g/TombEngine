@@ -1088,6 +1088,9 @@ namespace TEN::Renderer::Native::WebGL2
         if (emscripten_webgl_enable_extension(context, "EXT_texture_filter_anisotropic"))
             glGetFloatv(MAX_TEXTURE_MAX_ANISOTROPY, &_maxAnisotropy);
 
+        // Drivers compile shaders on threads of their own (see ShaderLibrary::PrepareProgram).
+        _parallelShaderCompile = emscripten_webgl_enable_extension(context, "KHR_parallel_shader_compile");
+
         _adapterInfo.Name = (const char*)glGetString(GL_RENDERER);
         if (emscripten_webgl_enable_extension(context, "WEBGL_debug_renderer_info"))
         {
@@ -1105,9 +1108,9 @@ namespace TEN::Renderer::Native::WebGL2
         _shaders.SetMaxBlockSize(_maxBlockSize);
 
         TENLog("WebGL renderer: " + _adapterInfo.Name, LogLevel::Info);
-        TENLog(fmt::format("WebGL features: float targets {}, float filtering {}, S3TC {}, RGTC {}, BPTC {}, ETC2 {}, anisotropy {}, uniform block size {}",
+        TENLog(fmt::format("WebGL features: float targets {}, float filtering {}, S3TC {}, RGTC {}, BPTC {}, ETC2 {}, anisotropy {}, uniform block size {}, parallel shader compile {}",
             _floatRenderable, _floatLinear, _textureCapabilities.S3tc, _textureCapabilities.Rgtc, _textureCapabilities.Bptc, _textureCapabilities.Etc2,
-            _maxAnisotropy, maxBlockSize), LogLevel::Info);
+            _maxAnisotropy, maxBlockSize, _parallelShaderCompile), LogLevel::Info);
 
         _executor.Initialize(&_shaders, _floatLinear, _maxAnisotropy);
     }
@@ -1196,6 +1199,15 @@ namespace TEN::Renderer::Native::WebGL2
 
         if (request.Type == ShaderType::Pixel || request.Type == ShaderType::PixelAndVertex)
             shader->PixelStage = find("PS");
+
+        // The program of a pair starts compiling now, while the level loads, rather than
+        // when first drawn with, which stalled that frame.
+        if (shader->VertexStage != nullptr && shader->PixelStage != nullptr)
+        {
+            auto* vertex = shader->VertexStage;
+            auto* pixel = shader->PixelStage;
+            Record([this, vertex, pixel]() { _shaders.PrepareProgram(vertex, pixel); });
+        }
 
         // SMAA gets the screen size as "float4(1.0 / W, 1.0 / H, W, H)".
         auto metrics = request.Macros.find("SMAA_RT_METRICS");
