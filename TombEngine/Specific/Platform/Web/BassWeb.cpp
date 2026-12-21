@@ -6,6 +6,9 @@
 #include <cstring>
 #include <mutex>
 
+#include <emscripten/em_asm.h>
+#include <emscripten/threading.h>
+
 #include "Specific/Platform/Web/WebFiles.h"
 
 #define DR_MP3_IMPLEMENTATION
@@ -145,7 +148,8 @@ namespace TEN::Platform::BassWeb
     {
         Wav,
         Vorbis,
-        Mp3
+        Mp3,
+        Browser // Decoded by the browser, held as 16-bit frames (see DecodeInBrowser).
     };
 
     // dr_wav and dr_mp3 keep pointers to their own state, so a decoder never moves once open.
@@ -163,6 +167,9 @@ namespace TEN::Platform::BassWeb
         DWORD         OrigRes     = 0;
 
         std::vector<drmp3_seek_point> SeekPoints = {};
+
+        std::vector<int16_t> Pcm      = {}; // Browser: interleaved frames,
+        long long            PcmFrame = 0;  // and the next one read.
 
         AudioDecoder() = default;
         AudioDecoder(const AudioDecoder&) = delete;
@@ -804,6 +811,10 @@ namespace TEN::Platform::BassWeb
         case DecoderFormat::Mp3:
             drmp3_uninit(&decoder.Mp3);
             break;
+
+        case DecoderFormat::Browser:
+            decoder.Pcm = {};
+            break;
         }
 
         decoder.IsOpen = false;
@@ -853,8 +864,90 @@ namespace TEN::Platform::BassWeb
         drmp3_bind_seek_table(&decoder.Mp3, pointCount, decoder.SeekPoints.data());
     }
 
-    // Opens WAV (any format dr_wav decodes, including ADPCM), Ogg Vorbis or MP3 data in memory.
-    // The data must stay valid while the decoder is open.
+    // Decodes with the browser's own audio decoder (Web Audio's decodeAudioData), for the
+    // formats the decoders above don't read and BASS plays on Windows through Media
+    // Foundation, such as AAC in MP4: every browser decodes that. The browser's main thread
+    // decodes, at the mixer's rate, while this thread waits; then this thread makes room and
+    // the main thread copies the frames in, as 16-bit (half a float's memory: a long piece
+    // of music is tens of megabytes). Up to two channels are kept.
+    static bool DecodeInBrowser(AudioDecoder& decoder, const unsigned char* data, size_t size)
+    {
+        if (emscripten_is_main_runtime_thread())
+            return false;
+
+        // State (1 decoded, 2 failed), channels, frames, the decoded buffer's number.
+        alignas(4) volatile int32_t result[4] = {};
+        MAIN_THREAD_ASYNC_EM_ASM(
+        {
+            var result = $3 >> 2;
+            var done = function(state)
+            {
+                Atomics.store(HEAP32, result, state);
+                Atomics.notify(HEAP32, result);
+            };
+            try
+            {
+                // decodeAudioData takes the buffer over: a copy of the data.
+                var bytes = HEAPU8.slice($0, $0 + $1);
+                var context = new OfflineAudioContext(1, 1, $2);
+                context.decodeAudioData(bytes.buffer).then(function(buffer)
+                {
+                    var decoded = Module['tenWebDecodedAudio'] = Module['tenWebDecodedAudio'] || { next: 1 };
+                    var id = decoded.next++;
+                    decoded[id] = buffer;
+                    HEAP32[result + 1] = Math.min(buffer.numberOfChannels, 2);
+                    HEAP32[result + 2] = buffer.length;
+                    HEAP32[result + 3] = id;
+                    done(1);
+                }, function() { done(2); });
+            }
+            catch (error)
+            {
+                done(2);
+            }
+        }, data, size, OutputRate, result);
+
+        while (result[0] == 0)
+            emscripten_futex_wait((volatile void*)&result[0], 0, INFINITY);
+
+        if (result[0] != 1 || result[1] < 1 || result[2] < 1)
+            return false;
+
+        decoder.Channels = result[1];
+        decoder.TotalFrames = result[2];
+        decoder.Pcm.resize((size_t)decoder.TotalFrames * decoder.Channels);
+
+        // Synchronous: the main thread fills the frames, then lets the buffer go.
+        MAIN_THREAD_EM_ASM(
+        {
+            var decoded = Module['tenWebDecodedAudio'];
+            var buffer = decoded[$0];
+            delete decoded[$0];
+            var channels = $2;
+            var frames = buffer.length;
+            var out = HEAP16.subarray($1 >> 1, ($1 >> 1) + frames * channels);
+            for (var c = 0; c < channels; c++)
+            {
+                var samples = buffer.getChannelData(c);
+                for (var i = 0; i < frames; i++)
+                {
+                    var s = samples[i];
+                    out[i * channels + c] = s <= -1 ? -32768 : (s >= 1 ? 32767 : Math.round(s * 32767));
+                }
+            }
+        }, result[3], decoder.Pcm.data(), decoder.Channels);
+
+        decoder.Format = DecoderFormat::Browser;
+        decoder.IsOpen = true;
+        decoder.Frequency = OutputRate;
+        decoder.PcmFrame = 0;
+        decoder.CType = BASS_CTYPE_STREAM_MF;
+        decoder.OrigRes = 16;
+        return true;
+    }
+
+    // Opens WAV (any format dr_wav decodes, including ADPCM), Ogg Vorbis or MP3 data in memory,
+    // else what the browser decodes. The data must stay valid while the decoder is open.
     static bool OpenDecoder(AudioDecoder& decoder, const unsigned char* data, size_t size, bool isStream)
     {
         if (data == nullptr || size < 4)
@@ -890,7 +983,7 @@ namespace TEN::Platform::BassWeb
         }
 
         if (!drmp3_init_memory(&decoder.Mp3, data, size, nullptr))
-            return false;
+            return DecodeInBrowser(decoder, data, size);
 
         // The frame count leaves out the encoder delay and padding the decoder skips.
         decoder.Format = DecoderFormat::Mp3;
@@ -919,6 +1012,17 @@ namespace TEN::Platform::BassWeb
 
         case DecoderFormat::Mp3:
             return (int)drmp3_read_pcm_frames_f32(&decoder.Mp3, (drmp3_uint64)frames, output);
+
+        case DecoderFormat::Browser:
+        {
+            int count = (int)std::clamp(decoder.TotalFrames - decoder.PcmFrame, 0LL, (long long)frames);
+            const auto* in = decoder.Pcm.data() + decoder.PcmFrame * decoder.Channels;
+            for (int i = 0; i < count * decoder.Channels; i++)
+                output[i] = in[i] / 32768.0f;
+
+            decoder.PcmFrame += count;
+            return count;
+        }
         }
 
         return 0;
@@ -939,6 +1043,13 @@ namespace TEN::Platform::BassWeb
 
         case DecoderFormat::Mp3:
             return drmp3_seek_to_pcm_frame(&decoder.Mp3, (drmp3_uint64)frame);
+
+        case DecoderFormat::Browser:
+            if (frame < 0 || frame > decoder.TotalFrames)
+                return false;
+
+            decoder.PcmFrame = frame;
+            return true;
         }
 
         return false;
