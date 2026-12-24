@@ -86,6 +86,10 @@ bool StringsHandler::SetDisplayString(DisplayStringID id, const UserDisplayStrin
 void StringsHandler::ShowString(const DisplayString& str, sol::optional<float> numSeconds, sol::optional<bool> autoDelete)
 {
 	auto it = m_userDisplayStrings.find(str.GetID());
+	// Deleted when its time ran out, though the script still holds it: nothing to show or hide.
+	if (std::cend(m_userDisplayStrings) == it)
+		return;
+
 	it->second._timeRemaining = numSeconds.value_or(0.0f);
 	it->second._isInfinite = !numSeconds.has_value();
 	it->second._deleteWhenZero = numSeconds.has_value() && autoDelete.value_or(true);
@@ -94,6 +98,9 @@ void StringsHandler::ShowString(const DisplayString& str, sol::optional<float> n
 bool StringsHandler::IsStringDisplaying(const DisplayString& displayString)
 {
 	auto it = m_userDisplayStrings.find(displayString.GetID());
+	if (std::cend(m_userDisplayStrings) == it)
+		return false;
+
 	bool isAtEndOfLife = (0.0f >= it->second._timeRemaining);
 	return (it->second._isInfinite ? isAtEndOfLife : !isAtEndOfLife);
 }
