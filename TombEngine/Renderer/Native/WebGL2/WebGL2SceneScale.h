@@ -27,8 +27,9 @@ namespace TEN::Renderer::Native::WebGL2
     private:
         struct Frame
         {
-            double Interval = 0.0;	 // Milliseconds since the frame before was shown.
-            bool   IsLate	= false; // More than one and a half times what it should be, and the chip's doing.
+            double Interval	  = 0.0;   // Milliseconds since the frame before was shown.
+            bool   IsChipBusy = false; // The chip was at work for most of a frame's time.
+            bool   IsLate	  = false; // More than one and a half times what it should be, and the chip's doing.
         };
 
         struct Fence
@@ -46,14 +47,14 @@ namespace TEN::Renderer::Native::WebGL2
         // The display.
         std::vector<double> _refreshes		 = {};
         double				_lastRefresh	 = 0.0;
-        double				_shortestRefresh = 1000.0;
+        double				_displayTime	 = 0.0;			  // From one refresh to the next while the chip isn't busy.
         double				_frameTime		 = 1000.0 / 60.0; // What a frame may take.
 
         // The frames shown.
         std::deque<Frame> _frames		  = {}; // Since the scene's size changed or drawing paused.
         double			  _lastShown	  = 0.0;
         double			  _settledAt	  = 0.0; // Frames count from then on.
-        double			  _steadyTime	  = 0.0; // Milliseconds of frames without a late one.
+        double			  _steadyTime	  = 0.0; // Milliseconds of frames, less some for each late one.
         bool			  _hasScene		  = false; // The frame that runs draws the scene.
         float			  _drawnScale	  = 1.0f;
 
@@ -63,20 +64,24 @@ namespace TEN::Renderer::Native::WebGL2
         double			  _lastChipTime	 = 0.0;
         double			  _chipTime		 = 0.0; // Smoothed.
         bool			  _isPolling	 = false;
+        double			  _lastPoll		 = 0.0;
 
         // Changes.
         double _changedAt		 = 0.0;
         int	   _indexBefore		 = 0;
-        double _intervalBefore	 = 0.0;
-        double _chipTimeBefore	 = 0.0;
         bool   _isTryingLarger	 = false;
-        bool   _isCheckingGain	 = false;
-        double _waitForLarger	 = 0.0; // Steady milliseconds before a larger size is tried.
+        bool   _isCheckingGain	 = false; // Since the first of the smaller sizes tried in a row:
+        int	   _indexToGain		 = 0;	  // what was drawn at before it,
+        double _intervalToGain	 = 0.0;	  // and how long a frame took then.
+        double _waitForLarger	 = 0.0;	  // Steady milliseconds before a larger size is tried.
         double _noSmallerBefore	 = 0.0;
+        double _noGainPause		 = 0.0;
 
         void SetIndex(int index, double now, const char* reason);
         void Reset(double now, double settleTime);
         void Evaluate(double now);
+        void ForgetTries();
+        void WatchDisplay(double now);
         void PollFences();
         double GetPendingChipTime(double now) const;
 

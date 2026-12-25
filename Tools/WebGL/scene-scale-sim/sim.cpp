@@ -1,0 +1,81 @@
+// The control of the 3D scene's size (WebGL2SceneScale.cpp) against a simulated display and chip.
+#include "framework.h"
+#include "Renderer/Native/WebGL2/WebGL2SceneScale.h"
+#include <map>
+#include <random>
+using namespace TEN::Renderer::Native::WebGL2;
+struct FenceT { double End; };
+static double Now = 0; static double LastGpuEnd = 0; static int Changes = 0; static bool Verbose = true;
+static std::multimap<double, std::pair<void (*)(void*), void*>> Timers;
+double emscripten_get_now() { return Now; }
+void emscripten_async_call(void (*f)(void*), void* a, int ms) { Timers.emplace(Now + std::max(ms, 4), std::make_pair(f, a)); }
+GLsync glFenceSync(GLenum, int) { return new FenceT{ LastGpuEnd + 1.0 }; } // Noticed a little late.
+void glDeleteSync(GLsync s) { delete s; }
+void glGetSynciv(GLsync s, GLenum, GLsizei, GLsizei*, GLint* v) { *v = (Now >= s->End) ? GL_SIGNALED : GL_UNSIGNALED; }
+void Line(double a, double b, const std::string& r, double ms, double chip) { Changes++; if (Verbose) printf("    %6.1f s  %3.0f -> %3.0f  %-32s %5.1f ms, chip %5.1f\n", Now / 1000, b, a, r.c_str(), ms, chip); }
+
+struct Case {
+  const char* Name; double Fixed, Pixels;   // The chip's ms for a frame at full clocks: Fixed + Pixels * scale^2.
+  double Engine;                            // The engine's ms for a frame.
+  std::function<double(double)> Slower;     // Of the chip, by seconds.
+  double Refresh = 60; bool Lazy = true;    // Lazy: the chip lowers its clocks until it is busy 85 % of the time.
+  double Seconds = 300; double Hiccups = 0; // Hiccups: share of frames in which a script holds up the page.
+};
+static void Run(const Case& c)
+{
+  printf("%s\n", c.Name);
+  Now = LastGpuEnd = 0; Timers.clear(); Changes = 0;
+  SceneScaleControl control; control.SetSmallestScale(0.381f);
+  std::mt19937 rng(1); std::uniform_real_distribution<double> U(0, 1);
+  std::deque<double> inChip; double ready = 0, drawn = 1, interval = 1000 / 60.0, lastShown = 0, clock = 1; int pendingCreate = 0; float target = 1;
+  double refresh = 1000 / c.Refresh, sum = 0; int frames = 0; std::string row;
+  std::vector<double> worst; double printed = 0;
+  for (long tick = 1; tick * refresh < c.Seconds * 1000; tick++) {
+    double t = tick * refresh;
+    bool held = U(rng) < c.Hiccups;
+    if (t - printed >= 10000) { char b[40]; snprintf(b, 40, "%d@%.0f ", (int)std::lround(frames / (t - printed) * 1000), drawn * 100); row += b; frames = 0; printed = t; }
+    while (!held && !Timers.empty() && Timers.begin()->first <= t) { auto it = Timers.begin(); Now = it->first; auto f = it->second; Timers.erase(it); f.first(f.second); }
+    Now = t + U(rng) * 0.6;
+    if (held) Now += 20;
+    while (!inChip.empty() && inChip.front() <= Now) inChip.pop_front();
+    if (inChip.size() >= 2) continue; // The browser waits for the chip.
+    bool has = Now >= ready && Now - lastShown >= 1000 / 60.0 - refresh / 2;
+    if (has) {
+      // The engine takes over a new size after five scenes.
+      if (control.GetScale() != target) { target = control.GetScale(); pendingCreate = 5; }
+      if (pendingCreate > 0 && --pendingCreate == 0) drawn = target;
+      control.OnSceneDrawn((float)drawn);
+      double cost = (c.Fixed + c.Pixels * drawn * drawn) * c.Slower(t / 1000);
+      interval = interval * 0.95 + (Now - lastShown) * 0.05; lastShown = Now;
+      double wanted = c.Lazy ? std::max(1.0, 0.85 * interval / cost) : 1.0;
+      clock = clock * 0.97 + std::min(wanted, 3.0) * 0.03;
+      double took = cost * std::max(1.0, std::min(clock, wanted)) * (0.95 + 0.1 * U(rng));
+      LastGpuEnd = std::max(LastGpuEnd, Now + 2) + took; inChip.push_back(LastGpuEnd);
+      ready = Now + c.Engine * (0.9 + 0.2 * U(rng)); frames++;
+    }
+    control.OnRefresh(Now, has);
+  }
+  printf("  every 10 s, fps@size: %s\n  changes: %d\n", row.c_str(), Changes);
+}
+int main()
+{
+  auto one = [](double) { return 1.0; };
+  auto heat = [](double s) { return 1 + 0.4 * std::clamp((s - 20) / 60, 0.0, 1.0); };
+  auto cools = [](double s) { return s < 100 ? 1.5 : 1.0; };
+  Run({ "Room to spare (12 ms)", 3, 9, 6, one });
+  Run({ "Just too much (18 ms)", 4, 14, 6, one });
+  Run({ "Idol of Creation (27 ms)", 6, 21, 8, one });
+  Run({ "the same, getting warm", 6, 21, 8, heat });
+  Run({ "Croft Manor (32 ms)", 8, 24, 10, one });
+  Run({ "Half the clocks, then recovering", 6, 14, 8, cools });
+  Run({ "Held up by the engine (28 ms), chip idle", 3, 8, 28, one });
+  Run({ "Held up by the engine (22 ms), chip lazy", 3, 8, 22, one, 60, true, 1200 });
+  Run({ "Too many draws: no size helps", 24, 6, 8, one, 60, true, 1200 });
+  Run({ "120 Hz display, 27 ms", 6, 21, 8, one, 120 });
+  Run({ "120 Hz display, room to spare", 3, 9, 6, one, 120 });
+  Run({ "Scripts hold up 3 % of the frames", 3, 9, 6, one, 60, true, 300, 0.03 });
+  Run({ "Scripts hold up 8 % of the frames", 3, 9, 6, one, 60, true, 300, 0.08 });
+  Run({ "Idol of Creation, scripts hold up 3 %", 6, 21, 8, one, 60, true, 300, 0.03 });
+  Run({ "A display that saves power (30 Hz), 8 ms", 2, 6, 6, one, 30 });
+  Run({ "On the edge (15.6 ms at 85 %)", 4, 16, 6, [](double s) { return 1 + 0.06 * std::sin(s / 7); }, 60, true, 900 });
+}

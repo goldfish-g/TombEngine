@@ -12,19 +12,34 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto FRAMES_MAX			 = 120;
     constexpr auto RECENT_FRAMES		 = 30;
     constexpr auto RECENT_LATE_MAX		 = 4;		// Of the recent frames, before the scene gets smaller.
-    constexpr auto LATE_MAX				 = 8;		// Of all kept.
-    constexpr auto TRY_LATE_MAX			 = 2;		// Of the recent frames while a larger size is tried.
+    constexpr auto TRY_LATE_MAX			 = 3;		// Of the recent frames while a larger size is tried.
+    constexpr auto SLOW_FRAMES			 = 90;		// Or as many frames take longer than they should by the first share,
+    constexpr auto SLOW_SHARE			 = 1.1;		// or by the second while the chip needs longer than a frame has.
+    constexpr auto SLIGHTLY_SLOW_SHARE	 = 1.04;
+    constexpr auto BEHIND_SHARE			 = 1.06;
+    constexpr auto GAIN_FRAMES			 = 60;		// To tell whether a smaller size brought something: this share of the
+    constexpr auto GAIN_SHARE			 = 0.9;		// time a frame took, or frames in time.
+    constexpr auto LATE_FRAME_COST		 = 250.0;	// Of the steady time, so that one frame in 15 stops its growth.
     constexpr auto PAUSE				 = 250.0;	// A longer time without a frame is loading, or a hidden page.
     constexpr auto SETTLE_TIME			 = 400.0;	// After a change or a pause.
     constexpr auto TRY_TIME				 = 4000.0;
-    constexpr auto FIRST_WAIT_FOR_LARGER = 6000.0;
-    constexpr auto MAX_WAIT_FOR_LARGER	 = 120000.0;
+    constexpr auto FIRST_WAIT_FOR_LARGER = 8000.0;
+    constexpr auto MAX_WAIT_FOR_LARGER	 = 240000.0;
+    constexpr auto HELD_TIME			 = 120000.0; // A larger size given up before was too much from the start.
     constexpr auto NO_GAIN_PAUSE		 = 60000.0;
+    constexpr auto MAX_NO_GAIN_PAUSE	 = 960000.0;
     constexpr auto POLL_INTERVAL		 = 2;
 
     SceneScaleControl::SceneScaleControl()
     {
+        ForgetTries();
+    }
+
+    void SceneScaleControl::ForgetTries()
+    {
         _waitForLarger = FIRST_WAIT_FOR_LARGER;
+        _noGainPause = NO_GAIN_PAUSE;
+        _noSmallerBefore = 0.0;
     }
 
     void SceneScaleControl::SetSmallestScale(float scale)
@@ -96,6 +111,7 @@ namespace TEN::Renderer::Native::WebGL2
     void SceneScaleControl::PollFences()
     {
         double now = emscripten_get_now();
+        _lastPoll = now;
         if (emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context()))
             _fences.clear();
 
@@ -120,22 +136,28 @@ namespace TEN::Renderer::Native::WebGL2
             emscripten_async_call([](void* control) { ((SceneScaleControl*)control)->PollFences(); }, this, POLL_INTERVAL);
     }
 
+    // A display may refresh less than 60 times a second, as a phone's does when it saves power. That
+    // shows while the chip isn't busy: a browser also asks for fewer frames when it is behind.
+    void SceneScaleControl::WatchDisplay(double now)
+    {
+        if (_lastRefresh > 0.0)
+            _refreshes.push_back(now - _lastRefresh);
+
+        _lastRefresh = now;
+        if (_refreshes.size() < 21)
+            return;
+
+        std::nth_element(_refreshes.begin(), _refreshes.begin() + 10, _refreshes.end());
+        double time = _refreshes[10];
+        _refreshes.clear();
+
+        if (time < _displayTime || _lastChipTime < time * 0.6)
+            _displayTime = time;
+    }
+
     void SceneScaleControl::OnRefresh(double now, bool hasFrame)
     {
-        // How often the display asks for a frame, when nothing holds it up: the shortest of the
-        // middle times of a few refreshes. A frame is due at each, but sixty a second will do.
-        if (_lastRefresh > 0.0)
-        {
-            _refreshes.push_back(now - _lastRefresh);
-            if (_refreshes.size() >= 21)
-            {
-                std::nth_element(_refreshes.begin(), _refreshes.begin() + 10, _refreshes.end());
-                _shortestRefresh = std::min(_shortestRefresh, _refreshes[10]);
-                _refreshes.clear();
-            }
-        }
-        _lastRefresh = now;
-
+        WatchDisplay(now);
         if (!hasFrame)
             return;
 
@@ -146,9 +168,10 @@ namespace TEN::Renderer::Native::WebGL2
         _lastShown = now;
 
         // Whether the chip was the one that held it up: it was still at work on the frame before for
-        // most of the time that one had. A slow script or loading leaves it idle meanwhile.
-        double frameTime = std::max(_frameTime, (_shortestRefresh < 1000.0) ? _shortestRefresh : 0.0);
+        // most of the time that one had. While a script holds up the page, nobody asks for the fences.
+        double frameTime = std::max(_frameTime, _displayTime);
         double chipTime = std::max(GetPendingChipTime(now), _lastChipTime);
+        bool   wasHeldUp = (_isPolling && now - _lastPoll > frameTime * 0.6);
 
         // The fence tells when the chip is done with this frame.
         if (_fixedScale == 0.0f && _smallestScale.load() < 1.0f && _fences.size() < 4)
@@ -158,18 +181,16 @@ namespace TEN::Renderer::Native::WebGL2
             if (!_isPolling)
             {
                 _isPolling = true;
+                _lastPoll = emscripten_get_now();
                 emscripten_async_call([](void* control) { ((SceneScaleControl*)control)->PollFences(); }, this, POLL_INTERVAL);
             }
         }
 
         if (interval >= PAUSE)
         {
-            // Another level may need less: what was found out about larger sizes no longer counts.
+            // Another level may need less: what was found out about other sizes no longer counts.
             if (interval >= PAUSE * 4)
-            {
-                _waitForLarger = FIRST_WAIT_FOR_LARGER;
-                _noSmallerBefore = 0.0;
-            }
+                ForgetTries();
 
             Reset(now, SETTLE_TIME);
             return;
@@ -180,12 +201,13 @@ namespace TEN::Renderer::Native::WebGL2
 
         auto frame = Frame{};
         frame.Interval = interval;
-        frame.IsLate = (interval > frameTime * 1.5 && chipTime > frameTime * 0.6);
+        frame.IsChipBusy = (chipTime > frameTime * 0.6 && !wasHeldUp);
+        frame.IsLate = (interval > frameTime * 1.5 && frame.IsChipBusy);
         _frames.push_back(frame);
         if (_frames.size() > FRAMES_MAX)
             _frames.pop_front();
 
-        _steadyTime = frame.IsLate ? 0.0 : (_steadyTime + interval);
+        _steadyTime = std::max(0.0, _steadyTime + (frame.IsLate ? -LATE_FRAME_COST : interval));
         Evaluate(now);
     }
 
@@ -197,18 +219,20 @@ namespace TEN::Renderer::Native::WebGL2
 
         int count = (int)_frames.size();
         int recent = std::min(count, RECENT_FRAMES);
-        int late = 0, recentLate = 0;
-        double recentTime = 0.0;
+        int recentLate = 0, busy = 0;
+        double time = 0.0, recentTime = 0.0;
         for (int i = 0; i < count; i++)
         {
             bool isRecent = (i >= count - recent);
-            late += _frames[i].IsLate ? 1 : 0;
+            busy += _frames[i].IsChipBusy ? 1 : 0;
+            time += _frames[i].Interval;
             recentLate += (_frames[i].IsLate && isRecent) ? 1 : 0;
             recentTime += isRecent ? _frames[i].Interval : 0.0;
         }
 
         double interval = (recent > 0) ? (recentTime / recent) : 0.0;
-        double frameTime = std::max(_frameTime, (_shortestRefresh < 1000.0) ? _shortestRefresh : 0.0);
+        double average = (count > 0) ? (time / count) : 0.0;
+        double frameTime = std::max(_frameTime, _displayTime);
 
         // A larger size: back at the first sign of trouble, and the next try later.
         if (_isTryingLarger)
@@ -225,19 +249,27 @@ namespace TEN::Renderer::Native::WebGL2
                 _isTryingLarger = false;
         }
 
-        // A smaller size that brought nothing: the chip isn't what holds the frames up.
-        if (_isCheckingGain && count >= RECENT_FRAMES)
+        // Smaller sizes that brought nothing: the chip isn't what holds the frames up. A display shows a
+        // frame at its next refresh only, so while the chip is behind, a gain may take one more step.
+        if (_isCheckingGain && count >= GAIN_FRAMES)
         {
-            _isCheckingGain = false;
-            if (interval > _intervalBefore * 0.95 && (_chipTimeBefore <= 0.0 || _chipTime > _chipTimeBefore * 0.95) && interval > frameTime * 1.25)
+            if (average <= _intervalToGain * GAIN_SHARE || average <= frameTime * SLIGHTLY_SLOW_SHARE)
             {
-                _noSmallerBefore = now + NO_GAIN_PAUSE;
-                SetIndex(_indexBefore, now, "the smaller one brought nothing");
+                _isCheckingGain = false;
+            }
+            else if (_chipTime < frameTime * 0.9 || _index + 1 == (int)_scales.size())
+            {
+                _isCheckingGain = false;
+                _noSmallerBefore = now + _noGainPause;
+                _noGainPause = std::min(_noGainPause * 2.0, MAX_NO_GAIN_PAUSE);
+                SetIndex(_indexToGain, now, "the smaller one brought nothing");
                 return;
             }
         }
 
-        bool isTooSlow = (count >= 10 && (recentLate > RECENT_LATE_MAX || late > LATE_MAX));
+        bool isSlow = (count >= SLOW_FRAMES && busy > count / 2 &&
+                       (average > frameTime * SLOW_SHARE || (average > frameTime * SLIGHTLY_SLOW_SHARE && _chipTime > frameTime * BEHIND_SHARE)));
+        bool isTooSlow = (count >= 10 && recentLate > RECENT_LATE_MAX) || isSlow;
         if (isTooSlow && _index + 1 < (int)_scales.size() && now >= _noSmallerBefore)
         {
             // As many pixels as the chip draws in the time a frame has, going by the time it takes
@@ -247,13 +279,18 @@ namespace TEN::Renderer::Native::WebGL2
             while (index + 1 < (int)_scales.size() && _scales[index] > share * 1.03f)
                 index++;
 
-            // Soon after a larger size held for a moment: that one is too much all the same.
-            if (now - _changedAt < _waitForLarger && index == _indexBefore)
+            // The larger size held for a moment only: that one is too much all the same.
+            if (now - _changedAt < HELD_TIME && _indexBefore > _index)
                 _waitForLarger = std::min(_waitForLarger * 2.0, MAX_WAIT_FOR_LARGER);
 
-            _intervalBefore = interval;
-            _chipTimeBefore = _chipTime;
-            _isCheckingGain = true;
+            if (!_isCheckingGain)
+            {
+                _isCheckingGain = true;
+                _indexToGain = _index;
+                _intervalToGain = interval;
+            }
+
+            _isTryingLarger = false;
             SetIndex(index, now, "frames came late");
             return;
         }
