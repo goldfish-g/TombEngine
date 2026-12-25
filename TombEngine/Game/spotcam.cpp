@@ -2,6 +2,7 @@
 #include "Game/spotcam.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/control/control.h"
 #include "Game/control/volume.h"
@@ -726,7 +727,7 @@ namespace TEN::SpotCam
 			auto pos = Vector3i(Camera.pos.x, Camera.pos.y, Camera.pos.z);
 			int collRoomNumber = GetPointCollision(pos, g_Level.SpotCams[CurrentCameraIndex].RoomNumber).GetRoomNumber();
 	
-			if (collRoomNumber != Camera.pos.RoomNumber && !IsPointInRoom(pos, collRoomNumber))
+			if (!ArmsRace::Enabled && collRoomNumber != Camera.pos.RoomNumber && !IsPointInRoom(pos, collRoomNumber))
 				collRoomNumber = FindRoomNumber(pos, g_Level.SpotCams[CurrentCameraIndex].RoomNumber);
 	
 			Camera.pos.RoomNumber = collRoomNumber;
