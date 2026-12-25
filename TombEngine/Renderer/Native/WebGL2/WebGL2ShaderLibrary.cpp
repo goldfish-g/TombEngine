@@ -74,6 +74,92 @@ namespace TEN::Renderer::Native::WebGL2
         return key;
     }
 
+    // Whether the engine binds one of the surfaces the 3D scene is drawn to there.
+    static bool IsSceneTexture(const std::string& key, const StageTexture& texture)
+    {
+        if (texture.Target != GL_TEXTURE_2D)
+            return false;
+
+        // Depth and ambient occlusion, read by what is drawn into the scene.
+        int reg = texture.TextureRegister;
+        if (reg == (int)TextureRegister::GBufferDepthMap || reg == (int)TextureRegister::SSAO)
+            return true;
+
+        // The passes after it. Not their own tables: SMAA's areas and searches, SSAO's noise.
+        auto file = key.substr(0, key.find('|'));
+        return (file == "PostProcess" || file == "FXAA" || (file == "SMAA" && reg != 7 && reg != 8) || (file == "SSAO" && reg != 2));
+    }
+
+    // The scene may be drawn to a part of its surfaces only (see Renderer::SetDrawSize). Shaders read
+    // them from 0 to 1, whatever their size, so where they do, that is made to mean the part in use, and
+    // to end where it ends. Done here rather than in the shaders, as games bring their own.
+    static void LimitToUsedPart(std::string& glsl, StageTexture& texture)
+    {
+        static const auto FUNCTIONS = std::string(R"(
+// xy: the share of the texture in use, negative where the sampler repeats; zw: the centre of its last pixel.
+highp vec2 tenweb_part(highp vec2 uv, highp vec4 part)
+{
+    return min((part.x < 0.0) ? (fract(uv) * -part.xy) : (uv * part.xy), part.zw);
+}
+
+highp vec2 tenweb_partOffset(highp vec2 uv, highp vec4 part, highp vec2 offset)
+{
+    return min(uv * abs(part.xy) + offset, part.zw);
+}
+)");
+
+        const auto& name = texture.Uniform;
+        auto declaration = "uniform highp sampler2D " + name + ";\n";
+        auto declared = glsl.find(declaration);
+        if (declared == std::string::npos)
+            return;
+
+        // The end of the argument that starts there.
+        auto findEnd = [&](size_t position)
+        {
+            for (int depth = 0; position < glsl.size(); position++)
+            {
+                char character = glsl[position];
+                if (depth == 0 && (character == ',' || character == ')'))
+                    break;
+
+                depth += (character == '(' || character == '[') ? 1 : ((character == ')' || character == ']') ? -1 : 0);
+            }
+
+            return position;
+        };
+
+        auto part = name + "_part";
+        for (const auto* function : { "texture(", "textureLod(", "textureLodOffset(" })
+        {
+            auto call = function + name + ", ";
+            bool hasOffset = (std::string(function) == "textureLodOffset(");
+            for (auto position = glsl.find(call); position != std::string::npos; position = glsl.find(call, position + 1))
+            {
+                auto start = position + call.size();
+                auto end = findEnd(start);
+                auto uv = glsl.substr(start, end - start);
+                if (!hasOffset)
+                {
+                    glsl.replace(start, end - start, "tenweb_part(" + uv + ", " + part + ")");
+                    continue;
+                }
+
+                auto lodEnd = findEnd(end + 1);
+                auto offsetEnd = findEnd(lodEnd + 1);
+                auto lod = glsl.substr(end, lodEnd - end);
+                auto offset = "vec2(" + glsl.substr(lodEnd + 2, offsetEnd - lodEnd - 2) + ") / vec2(textureSize(" + name + ", 0))";
+                glsl.replace(position, offsetEnd - position, "textureLod(" + name + ", tenweb_partOffset(" + uv + ", " + part + ", " + offset + ")" + lod);
+            }
+        }
+
+        glsl.insert(declared + declaration.size(), "uniform highp vec4 " + part + ";\n");
+        if (glsl.find("tenweb_partOffset(highp") == std::string::npos)
+            glsl.insert(declared, FUNCTIONS.substr(1) + "\n");
+
+        texture.PartUniform = part;
+    }
+
     const BlockLayout* ShaderLibrary::AddLayout(BlockLayout layout)
     {
         auto id = layout.Name + "/" + std::to_string(layout.Size);
@@ -250,6 +336,12 @@ namespace TEN::Renderer::Native::WebGL2
 
                 for (const auto& array : stage->Shortened)
                     ShortenArray(stage->Glsl, array);
+
+                for (auto& texture : stage->Textures)
+                {
+                    if (IsSceneTexture(stage->Key, texture))
+                        LimitToUsedPart(stage->Glsl, texture);
+                }
 
                 // Direct3D leaves render targets a shader doesn't write alone; WebGL
                 // refuses to draw to them, so their draw buffers are switched off.
@@ -450,6 +542,13 @@ namespace TEN::Renderer::Native::WebGL2
                 unit.Target = texture.Target;
 
                 glUniform1i(location, unit.Unit);
+                if (!texture.PartUniform.empty())
+                {
+                    unit.PartLocation = glGetUniformLocation(id, texture.PartUniform.c_str());
+                    SetWholeTexture(unit.Part);
+                    glUniform4fv(unit.PartLocation, 1, unit.Part);
+                }
+
                 result->Units.push_back(unit);
             }
         }

@@ -118,39 +118,8 @@ namespace TEN::Renderer
 		std::unique_ptr<IRenderSurface2D> _skyboxRenderTarget;
 		std::unique_ptr<IRenderSurface2D> _backBuffer;
 
-		// The surfaces above that the 3D scene is drawn to, as a set. There is one at the screen's size;
-		// where the graphics device asks for a scene of fewer pixels, RenderScene() exchanges it for one
-		// of that size while it draws the scene (see SelectSceneSurfaces). The final pass then scales the
-		// picture up, and everything in 2D is drawn on it at the screen's size.
-		struct SceneSurfaces
-		{
-			Vector2i	 Size			 = Vector2i::Zero;
-			int			 CreatedCount	 = 0; // Steps of CreateNextSceneSurface() done.
-			unsigned int LastUsedScene	 = 0;
-
-			RendererViewport DistortionViewport = {};
-			RendererViewport DofViewport		= {};
-
-			std::unique_ptr<IRenderSurface2D> RenderTarget;
-			std::unique_ptr<IRenderSurface2D> PostProcess[2];
-			std::unique_ptr<IRenderSurface2D> Depth;
-			std::unique_ptr<IRenderSurface2D> NormalsAndMaterialIndex;
-			std::unique_ptr<IRenderSurface2D> EmissiveAndRoughness;
-			std::unique_ptr<IRenderSurface2D> SSAO;
-			std::unique_ptr<IRenderSurface2D> SSAOBlurred;
-			std::unique_ptr<IRenderSurface2D> Distortion;
-			std::unique_ptr<IRenderSurface2D> Dof[3];
-			std::unique_ptr<IRenderSurface2D> Glow[2];
-			std::unique_ptr<IRenderSurface2D> SMAAScene;
-			std::unique_ptr<IRenderSurface2D> SMAASceneSRGB;
-			std::unique_ptr<IRenderSurface2D> SMAAEdges;
-			std::unique_ptr<IRenderSurface2D> SMAABlend;
-		};
-
-		std::vector<std::unique_ptr<SceneSurfaces>> _smallerSceneSurfaces;
-		SceneSurfaces* _currentSceneSurfaces = nullptr; // Of those: the set the scene is drawn to; null: at the screen's size.
-		unsigned int   _sceneCount			 = 0;
-		Vector2i	   _drawSize			 = Vector2i::Zero; // The size of the surfaces in use: the scene's while it is drawn, else the screen's.
+		Vector2i _drawSize		= Vector2i::Zero; // What is drawn at: the 3D scene's size while it is drawn, else the screen's (see SetDrawSize).
+		Vector2i _occlusionSize = Vector2i::Zero; // What ambient occlusion is drawn at for it.
 
 		// Constant buffers
 
@@ -599,9 +568,10 @@ namespace TEN::Renderer
 		void InitializeSpriteQuad();
 		void InitializePostProcess();
 		void CreateSSAONoiseTexture();
-		bool CreateNextSceneSurface(SceneSurfaces& surfaces);
-		void ExchangeSceneSurfaces(SceneSurfaces& surfaces);
-		SceneSurfaces* SelectSceneSurfaces();
+		void InitializeSMAA();
+		Vector2i GetSceneSize() const;
+		Vector2i GetOcclusionSize(const Vector2i& sceneSize) const;
+		void SetDrawSize(const Vector2i& size);
 		void SetupAnimatedTextures(const RendererBucket& bucket);
 		std::unique_ptr<ITexture2D> CreateDefaultTexture(std::vector<unsigned char> color);
 		std::optional<Vector2> ProjectDisplayItemPointToScreen(const Vector3& worldPos) const;

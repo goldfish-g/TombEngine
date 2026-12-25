@@ -312,6 +312,13 @@ namespace TEN::Renderer::Native::WebGL2
         RecordState([control, scale]() { control->OnSceneDrawn(scale); });
     }
 
+    void WebGL2GraphicsDevice::SetUsedSize(ITextureBase* texture, int width, int height)
+    {
+        auto* executor = &_executor;
+        auto* native = GetNative(texture);
+        RecordState([executor, native, width, height]() { executor->SetUsedSize(native, width, height); });
+    }
+
     void WebGL2GraphicsDevice::SetAlwaysFiltered(ITextureBase* texture)
     {
         auto* native = GetNative(texture);
@@ -347,6 +354,9 @@ namespace TEN::Renderer::Native::WebGL2
 
         case FRAME_STAT_SCENE_CHANGES:
             return _sceneScale.ChangeCount;
+
+        case FRAME_STAT_HELD_SCALE:
+            return _sceneScale.GetHeldScale();
 
         default:
             // The executor's counts (ExecutorCount) follow.
@@ -1234,6 +1244,11 @@ namespace TEN::Renderer::Native::WebGL2
         _uploadsSingly = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSingleUploads'] ? 1 : 0; });
         _sceneScale.SetSmallestScale(TEN::Platform::GetCssPixelScale());
         _sceneScale.SetFixedScale(MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSceneScale'] || 0; }) / 100.0f);
+
+        // The page keeps what the game held the last time (TENWebGetFrameStat).
+        int firstScale = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebFirstSceneScale'] || 0; });
+        if (firstScale > 0)
+            _sceneScale.SetFirstScale(firstScale / 100.0f);
     }
 
     void WebGL2GraphicsDevice::Initialize()

@@ -29,6 +29,7 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto FRAME_STAT_SCENE_SCALE	= 21;
     constexpr auto FRAME_STAT_CHIP_TIME		= 22;
     constexpr auto FRAME_STAT_SCENE_CHANGES = 23;
+    constexpr auto FRAME_STAT_HELD_SCALE	= 24;
 
     // The graphics device of the browser build, on WebGL 2.
     //
@@ -215,6 +216,7 @@ namespace TEN::Renderer::Native::WebGL2
         float GetSceneScale() override;
         float GetSmallestSceneScale() override;
         void SetDrawnSceneScale(float scale) override;
+        void SetUsedSize(ITextureBase* texture, int width, int height) override;
         void SetAlwaysFiltered(ITextureBase* texture) override;
     };
 

@@ -302,28 +302,44 @@ namespace TEN::Renderer
 		SAFE_DELETE(_SMAASceneSRGBRenderTarget);
 		SAFE_DELETE(_SMAAEdgesRenderTarget);
 		SAFE_DELETE(_SMAABlendRenderTarget);
-
-		_smallerSceneSurfaces.clear();
-		_currentSceneSurfaces = nullptr;
-		_drawSize = Vector2i(w, h);
 		
 		_backBuffer = _graphicsDevice->InitializeSwapChain(w, h);
+		_drawSize = Vector2i(w, h);
+		                
+		_renderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::Depth32);
 
-		// What the scene, menus and the inventory are drawn to at the screen's size.
-		auto surfaces = SceneSurfaces{};
-		surfaces.Size = _drawSize;
-		while (CreateNextSceneSurface(surfaces));
-		ExchangeSceneSurfaces(surfaces);
+		_postProcessRenderTarget[0] = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_postProcessRenderTarget[1] = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
 		
 		_dumpScreenRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::Depth32);  
 		
 		_shadowMap = _graphicsDevice->CreateRenderSurface2D(g_Configuration.ShadowMapSize, g_Configuration.ShadowMapSize, 6, SurfaceFormat::SF_R32_Float, DepthFormat::Depth32);
 		_shadowMapViewport = { 0, 0, g_Configuration.ShadowMapSize, g_Configuration.ShadowMapSize, 0.0f, 1.0f };
 		
-		// Not of the scene's surfaces: it holds the last frame's picture, whatever the size of the next.
+		_depthRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_R32_Float, false, DepthFormat::None);
+		_normalsAndMaterialIndexRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_emissiveAndRoughnessRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+
+		_occlusionSize = GetOcclusionSize(_drawSize);
+		_SSAORenderTarget = _graphicsDevice->CreateRenderSurface2D(_occlusionSize.x, _occlusionSize.y, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_SSAOBlurredRenderTarget = _graphicsDevice->CreateRenderSurface2D(_occlusionSize.x, _occlusionSize.y, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_graphicsDevice->SetAlwaysFiltered(_SSAOBlurredRenderTarget->GetRenderTarget());
+		TENLog(fmt::format("SSAO: {}x{}, 64 samples, bilateral 5x5.", _occlusionSize.x, _occlusionSize.y), LogLevel::Info);
+
 		int downscaledW = (w + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
 		int downscaledH = (h + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
+		_distortionViewport = { 0, 0, downscaledW, downscaledH, 0.0f, 1.0f };
+		_dofViewport = { 0, 0, downscaledW, downscaledH, 0.0f, 1.0f };
+		_distortionRenderTarget = _graphicsDevice->CreateRenderSurface2D(downscaledW, downscaledH, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_dofRenderTarget[0] = _graphicsDevice->CreateRenderSurface2D(downscaledW, downscaledH, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_dofRenderTarget[1] = _graphicsDevice->CreateRenderSurface2D(downscaledW, downscaledH, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_dofRenderTarget[2] = _graphicsDevice->CreateRenderSurface2D(downscaledW, downscaledH, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
 		_legacyReflectionsRenderTarget = _graphicsDevice->CreateRenderSurface2D(downscaledW, downscaledH, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+
+		downscaledW = (w + GLOW_DOWNSCALE_FACTOR - 1) / GLOW_DOWNSCALE_FACTOR;
+		downscaledH = (h + GLOW_DOWNSCALE_FACTOR - 1) / GLOW_DOWNSCALE_FACTOR;
+		_glowRenderTarget[0] = _graphicsDevice->CreateRenderSurface2D(downscaledW, downscaledH, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_glowRenderTarget[1] = _graphicsDevice->CreateRenderSurface2D(downscaledW, downscaledH, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
 		
 		_skyboxRenderTarget = _graphicsDevice->CreateRenderSurface2D(ROOM_AMBIENT_MAP_SIZE, ROOM_AMBIENT_MAP_SIZE, 2, SurfaceFormat::SF_RGBA8_Unorm, DepthFormat::Depth32);
 
@@ -347,192 +363,94 @@ namespace TEN::Renderer
 			view->Camera.Frustum.Update(view->Camera.View, view->Camera.Projection);
 		}
 
+		InitializeSMAA();
+
 		// Skip when the resize came from a user window drag: the window is already at the
 		// target size and SetFullScreen() would recenter/raise the window mid-drag.
 		if (resyncWindow)
 			SetFullScreen();
 	}
 
-	// Creates one more of the set's surfaces. Returns false once it has them all.
-	bool Renderer::CreateNextSceneSurface(SceneSurfaces& surfaces)
+	// Ambient occlusion takes 64 samples a pixel, most of what a scene of few objects costs on a phone,
+	// and is blurred after. On screens of many small pixels it is drawn at half the scene's width and
+	// height, but at no fewer pixels than a scene ever has there. Where that is as many as the screen
+	// has, as on most desktops, it is drawn at the scene's size as ever.
+	Vector2i Renderer::GetOcclusionSize(const Vector2i& sceneSize) const
 	{
-		int w = surfaces.Size.x;
-		int h = surfaces.Size.y;
-
-		auto create = [&](int width, int height, SurfaceFormat format = SurfaceFormat::SF_RGBA8_Unorm, bool isTypeless = false, DepthFormat depthFormat = DepthFormat::None)
-		{
-			return _graphicsDevice->CreateRenderSurface2D(width, height, format, isTypeless, depthFormat);
-		};
-
-		int halfWidth  = (w + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
-		int halfHeight = (h + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
-		int glowWidth  = (w + GLOW_DOWNSCALE_FACTOR - 1) / GLOW_DOWNSCALE_FACTOR;
-		int glowHeight = (h + GLOW_DOWNSCALE_FACTOR - 1) / GLOW_DOWNSCALE_FACTOR;
-
-		// Ambient occlusion takes 64 samples a pixel, most of what a scene of few objects costs on a
-		// phone, and is blurred after. On screens of many small pixels it is drawn at half the scene's
-		// width and height, but at no fewer pixels than a scene ever has there. Where that is as many
-		// as the screen has, as on most desktops, it is drawn at the scene's size as ever.
 		float smallestScale = _graphicsDevice->GetSmallestSceneScale();
-		int occlusionWidth	= std::min(w, std::max((w + 1) / 2, (int)round(_graphicsDevice->GetScreenWidth() * smallestScale)));
-		int occlusionHeight = std::min(h, std::max((h + 1) / 2, (int)round(_graphicsDevice->GetScreenHeight() * smallestScale)));
-
-		switch (surfaces.CreatedCount++)
-		{
-		case 0:
-			surfaces.RenderTarget = create(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::Depth32);
-			return true;
-
-		case 1:
-			surfaces.PostProcess[0] = create(w, h);
-			return true;
-
-		case 2:
-			surfaces.PostProcess[1] = create(w, h);
-			return true;
-
-		case 3:
-			surfaces.Depth = create(w, h, SurfaceFormat::SF_R32_Float);
-			return true;
-
-		case 4:
-			surfaces.NormalsAndMaterialIndex = create(w, h);
-			return true;
-
-		case 5:
-			surfaces.EmissiveAndRoughness = create(w, h);
-			return true;
-
-		case 6:
-			surfaces.SSAO		 = create(occlusionWidth, occlusionHeight);
-			surfaces.SSAOBlurred = create(occlusionWidth, occlusionHeight);
-			_graphicsDevice->SetAlwaysFiltered(surfaces.SSAOBlurred->GetRenderTarget());
-			return true;
-
-		case 7:
-			surfaces.DistortionViewport = { 0, 0, halfWidth, halfHeight, 0.0f, 1.0f };
-			surfaces.DofViewport		= surfaces.DistortionViewport;
-			surfaces.Distortion			= create(halfWidth, halfHeight);
-			for (auto& target : surfaces.Dof)
-				target = create(halfWidth, halfHeight);
-
-			for (auto& target : surfaces.Glow)
-				target = create(glowWidth, glowHeight);
-
-			return true;
-
-		case 8:
-			surfaces.SMAAScene	   = create(w, h, SurfaceFormat::SF_RGBA8_Unorm, true);
-			surfaces.SMAASceneSRGB = _graphicsDevice->CreateRenderSurface2D(surfaces.SMAAScene.get(), SurfaceFormat::SF_RGBA8_Unorm_Srgb);
-			return true;
-
-		case 9:
-			surfaces.SMAAEdges = create(w, h, SurfaceFormat::SF_RG8_Unorm);
-			surfaces.SMAABlend = create(w, h);
-			TENLog(fmt::format("Scene surfaces: {}x{}, ambient occlusion {}x{}.", w, h, occlusionWidth, occlusionHeight), LogLevel::Info);
-			return false;
-
-		default:
-			surfaces.CreatedCount--;
-			return false;
-		}
+		return Vector2i(
+			std::min(sceneSize.x, std::max((sceneSize.x + 1) / 2, (int)round(_graphicsDevice->GetScreenWidth() * smallestScale))),
+			std::min(sceneSize.y, std::max((sceneSize.y + 1) / 2, (int)round(_graphicsDevice->GetScreenHeight() * smallestScale))));
 	}
 
-	// Puts the set in use, and what was in use into it.
-	void Renderer::ExchangeSceneSurfaces(SceneSurfaces& surfaces)
+	// The size to draw the 3D scene at: the screen's, or fewer pixels where the graphics device asks for them.
+	Vector2i Renderer::GetSceneSize() const
 	{
-		std::swap(_drawSize, surfaces.Size);
-		std::swap(_distortionViewport, surfaces.DistortionViewport);
-		std::swap(_dofViewport, surfaces.DofViewport);
+		// Half and a quarter of it are whole pixels.
+		constexpr auto STEP = 4;
 
-		std::swap(_renderTarget, surfaces.RenderTarget);
-		std::swap(_postProcessRenderTarget[0], surfaces.PostProcess[0]);
-		std::swap(_postProcessRenderTarget[1], surfaces.PostProcess[1]);
-		std::swap(_depthRenderTarget, surfaces.Depth);
-		std::swap(_normalsAndMaterialIndexRenderTarget, surfaces.NormalsAndMaterialIndex);
-		std::swap(_emissiveAndRoughnessRenderTarget, surfaces.EmissiveAndRoughness);
-		std::swap(_SSAORenderTarget, surfaces.SSAO);
-		std::swap(_SSAOBlurredRenderTarget, surfaces.SSAOBlurred);
-		std::swap(_distortionRenderTarget, surfaces.Distortion);
+		auto  screenSize = Vector2i(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
+		float scale		 = _graphicsDevice->GetSceneScale();
+		if (scale >= 1.0f)
+			return screenSize;
 
-		for (int i = 0; i < 3; i++)
-			std::swap(_dofRenderTarget[i], surfaces.Dof[i]);
-
-		for (int i = 0; i < 2; i++)
-			std::swap(_glowRenderTarget[i], surfaces.Glow[i]);
-
-		std::swap(_SMAASceneRenderTarget, surfaces.SMAAScene);
-		std::swap(_SMAASceneSRGBRenderTarget, surfaces.SMAASceneSRGB);
-		std::swap(_SMAAEdgesRenderTarget, surfaces.SMAAEdges);
-		std::swap(_SMAABlendRenderTarget, surfaces.SMAABlend);
-	}
-
-	// The set for the share of the screen's size the device asks for; null for the screen's size. One
-	// that isn't there yet is created over a few frames, while scenes go on at the size they had: the
-	// browser would skip a frame or two for all at once.
-	Renderer::SceneSurfaces* Renderer::SelectSceneSurfaces()
-	{
-		constexpr auto SETS_MAX			  = 2;
-		constexpr auto SURFACES_PER_SCENE = 2;
-		constexpr auto UNUSED_SCENES_MAX  = 1800;
-
-		_sceneCount++;
-
-		auto screenSize = Vector2i(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
-		float scale		= std::clamp(_graphicsDevice->GetSceneScale(), 0.1f, 1.0f);
-		auto size		= Vector2i(std::max(1, (int)round(screenSize.x * scale)), std::max(1, (int)round(screenSize.y * scale)));
-
-		if (size == screenSize)
+		auto getPart = [&](int size)
 		{
-			_currentSceneSurfaces = nullptr;
-		}
-		else
-		{
-			SceneSurfaces* wanted = nullptr;
-			for (auto& surfaces : _smallerSceneSurfaces)
-			{
-				if (surfaces->Size == size)
-					wanted = surfaces.get();
-			}
-
-			if (wanted == nullptr)
-			{
-				// The one not drawn to for longest makes room.
-				while ((int)_smallerSceneSurfaces.size() >= SETS_MAX)
-				{
-					auto oldest = std::min_element(_smallerSceneSurfaces.begin(), _smallerSceneSurfaces.end(), [this](const auto& a, const auto& b)
-					{
-						return ((a.get() == _currentSceneSurfaces) ? UINT_MAX : a->LastUsedScene) < ((b.get() == _currentSceneSurfaces) ? UINT_MAX : b->LastUsedScene);
-					});
-					_smallerSceneSurfaces.erase(oldest);
-				}
-
-				_smallerSceneSurfaces.push_back(std::make_unique<SceneSurfaces>());
-				wanted = _smallerSceneSurfaces.back().get();
-				wanted->Size = size;
-			}
-
-			bool isComplete = false;
-			for (int i = 0; i < SURFACES_PER_SCENE && !isComplete; i++)
-				isComplete = !CreateNextSceneSurface(*wanted);
-
-			wanted->LastUsedScene = _sceneCount;
-			if (isComplete)
-				_currentSceneSurfaces = wanted;
-		}
-
-		// A size not drawn at for long gives its memory back.
-		auto isUnused = [this](const auto& surfaces)
-		{
-			return (surfaces.get() != _currentSceneSurfaces && _sceneCount - surfaces->LastUsedScene > UNUSED_SCENES_MAX);
+			return std::clamp((int)round(size * scale / STEP) * STEP, std::min(STEP, size), size);
 		};
-		_smallerSceneSurfaces.erase(std::remove_if(_smallerSceneSurfaces.begin(), _smallerSceneSurfaces.end(), isUnused), _smallerSceneSurfaces.end());
+		return Vector2i(getPart(screenSize.x), getPart(screenSize.y));
+	}
 
-		if (_currentSceneSurfaces != nullptr)
-			_currentSceneSurfaces->LastUsedScene = _sceneCount;
+	// Has what is drawn from here on take that size: the screen's, or for a 3D scene of fewer pixels a
+	// part of the surfaces it is drawn to, from their first pixel on. The final pass then scales the
+	// picture up, and everything in 2D is drawn on it at the screen's size. Creating surfaces of another
+	// size instead made browsers skip a few frames at each change.
+	void Renderer::SetDrawSize(const Vector2i& size)
+	{
+		if (size == _drawSize)
+			return;
 
-		_graphicsDevice->SetDrawnSceneScale((_currentSceneSurfaces != nullptr) ? ((float)_currentSceneSurfaces->Size.x / screenSize.x) : 1.0f);
-		return _currentSceneSurfaces;
+		auto setUsedSize = [&](const std::unique_ptr<IRenderSurface2D>& surface, int width, int height)
+		{
+			_graphicsDevice->SetUsedSize(surface->GetRenderTarget(), width, height);
+		};
+
+		_drawSize = size;
+		for (const auto* surface : { &_renderTarget, &_postProcessRenderTarget[0], &_postProcessRenderTarget[1], &_depthRenderTarget,
+									 &_normalsAndMaterialIndexRenderTarget, &_emissiveAndRoughnessRenderTarget,
+									 &_SMAASceneRenderTarget, &_SMAAEdgesRenderTarget, &_SMAABlendRenderTarget })
+		{
+			setUsedSize(*surface, size.x, size.y);
+		}
+
+		_occlusionSize = GetOcclusionSize(size);
+		setUsedSize(_SSAORenderTarget, _occlusionSize.x, _occlusionSize.y);
+		setUsedSize(_SSAOBlurredRenderTarget, _occlusionSize.x, _occlusionSize.y);
+
+		int halfWidth  = (size.x + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
+		int halfHeight = (size.y + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
+		_distortionViewport = { 0, 0, halfWidth, halfHeight, 0.0f, 1.0f };
+		_dofViewport = _distortionViewport;
+		setUsedSize(_distortionRenderTarget, halfWidth, halfHeight);
+		for (const auto& surface : _dofRenderTarget)
+			setUsedSize(surface, halfWidth, halfHeight);
+
+		for (const auto& surface : _glowRenderTarget)
+		{
+			setUsedSize(surface, (size.x + GLOW_DOWNSCALE_FACTOR - 1) / GLOW_DOWNSCALE_FACTOR,
+						(size.y + GLOW_DOWNSCALE_FACTOR - 1) / GLOW_DOWNSCALE_FACTOR);
+		}
+	}
+
+	void Renderer::InitializeSMAA()
+	{
+		int w = _graphicsDevice->GetScreenWidth();
+		int h = _graphicsDevice->GetScreenHeight();
+
+		_SMAASceneRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, true, DepthFormat::None);
+		_SMAASceneSRGBRenderTarget = _graphicsDevice->CreateRenderSurface2D(_SMAASceneRenderTarget.get(), SurfaceFormat::SF_RGBA8_Unorm_Srgb);
+		_SMAAEdgesRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RG8_Unorm, false, DepthFormat::None);
+		_SMAABlendRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
 	}
 
 	void Renderer::InitializeCommonTextures()

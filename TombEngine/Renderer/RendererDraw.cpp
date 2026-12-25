@@ -2185,16 +2185,18 @@ namespace TEN::Renderer
 
 		// A scene of fewer pixels than the screen has: what follows draws as if the screen had its size,
 		// up to the final pass.
-		auto* sceneSurfaces	   = SelectSceneSurfaces();
-		auto  screenViewport   = view.Viewport;
-		auto  screenViewSize   = view.Camera.ViewSize;
-		if (sceneSurfaces != nullptr)
+		auto screenSize		= _drawSize;
+		auto sceneSize		= GetSceneSize();
+		auto screenViewport = view.Viewport;
+		auto screenViewSize = view.Camera.ViewSize;
+		_graphicsDevice->SetDrawnSceneScale((float)sceneSize.x / screenSize.x);
+		if (sceneSize != screenSize)
 		{
-			ExchangeSceneSurfaces(*sceneSurfaces);
-			view.Viewport.Width		= _drawSize.x;
-			view.Viewport.Height	= _drawSize.y;
-			view.Camera.ViewSize	= _drawSize.ToVector2();
-			view.Camera.InvViewSize = Vector2(1.0f / _drawSize.x, 1.0f / _drawSize.y);
+			SetDrawSize(sceneSize);
+			view.Viewport.Width		= sceneSize.x;
+			view.Viewport.Height	= sceneSize.y;
+			view.Camera.ViewSize	= sceneSize.ToVector2();
+			view.Camera.InvViewSize = Vector2(1.0f / sceneSize.x, 1.0f / sceneSize.y);
 		}
 
 		// Sampler slots keep their states for the whole frame; the point filter override is
@@ -2482,9 +2484,9 @@ namespace TEN::Renderer
 		// RT -> PPRT0, [PPRT0 -> PPRT1], PPRT1 -> PPRT0, PPRT0 -> RT
 		DrawPostprocess(renderTarget, view, renderMode);
 
-		if (sceneSurfaces != nullptr)
+		if (sceneSize != screenSize)
 		{
-			ExchangeSceneSurfaces(*sceneSurfaces);
+			SetDrawSize(screenSize);
 			view.Viewport			= screenViewport;
 			view.Camera.ViewSize	= screenViewSize;
 			view.Camera.InvViewSize = Vector2(1.0f / screenViewSize.x, 1.0f / screenViewSize.y);
@@ -4024,9 +4026,9 @@ namespace TEN::Renderer
 
 		_graphicsDevice->BindRenderTarget(_SSAORenderTarget->GetRenderTarget(), nullptr);
 
-		// At a resolution of its own (see CreateNextSceneSurface).
-		int width  = _SSAORenderTarget->GetRenderTarget()->GetWidth();
-		int height = _SSAORenderTarget->GetRenderTarget()->GetHeight();
+		// At a resolution of its own (see GetOcclusionSize).
+		int width  = _occlusionSize.x;
+		int height = _occlusionSize.y;
 		RendererViewport viewport = { 0, 0, width, height, 0.0f, 1.0f };
 		_graphicsDevice->SetViewport(viewport);
 		_graphicsDevice->SetScissor(viewport);

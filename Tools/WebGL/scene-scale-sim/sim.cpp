@@ -27,7 +27,7 @@ static void Run(const Case& c)
   Now = LastGpuEnd = 0; Timers.clear(); Changes = 0;
   SceneScaleControl control; control.SetSmallestScale(0.381f);
   std::mt19937 rng(1); std::uniform_real_distribution<double> U(0, 1);
-  std::deque<double> inChip; double ready = 0, drawn = 1, interval = 1000 / 60.0, lastShown = 0, clock = 1; int pendingCreate = 0; float target = 1;
+  std::deque<double> inChip; double ready = 0, drawn = 1, interval = 1000 / 60.0, lastShown = 0, clock = 1; int coming = 0; float target = 1; int late = 0, lateFrom = 0;
   double refresh = 1000 / c.Refresh, sum = 0; int frames = 0; std::string row;
   std::vector<double> worst; double printed = 0;
   for (long tick = 1; tick * refresh < c.Seconds * 1000; tick++) {
@@ -41,11 +41,12 @@ static void Run(const Case& c)
     if (inChip.size() >= 2) continue; // The browser waits for the chip.
     bool has = Now >= ready && Now - lastShown >= 1000 / 60.0 - refresh / 2;
     if (has) {
-      // The engine takes over a new size after five scenes.
-      if (control.GetScale() != target) { target = control.GetScale(); pendingCreate = 5; }
-      if (pendingCreate > 0 && --pendingCreate == 0) drawn = target;
+      // The frame after next is the first of a new size.
+      if (control.GetScale() != target) { target = control.GetScale(); coming = 2; }
+      if (coming > 0 && --coming == 0) drawn = target;
       control.OnSceneDrawn((float)drawn);
       double cost = (c.Fixed + c.Pixels * drawn * drawn) * c.Slower(t / 1000);
+      if (Now - lastShown > 25 && lastShown > 0) { late++; lateFrom += t > 10000 ? 1 : 0; }
       interval = interval * 0.95 + (Now - lastShown) * 0.05; lastShown = Now;
       double wanted = c.Lazy ? std::max(1.0, 0.85 * interval / cost) : 1.0;
       clock = clock * 0.97 + std::min(wanted, 3.0) * 0.03;
@@ -55,13 +56,21 @@ static void Run(const Case& c)
     }
     control.OnRefresh(Now, has);
   }
-  printf("  every 10 s, fps@size: %s\n  changes: %d\n", row.c_str(), Changes);
+  printf("  every 10 s, fps@size: %s\n  changes: %d, late frames: %d, %d of them after 10 s\n", row.c_str(), Changes, late, lateFrom);
 }
-int main()
+// The first number is the case to run, none for all.
+int main(int argc, char** argv)
 {
+  int only = argc > 1 ? atoi(argv[1]) : 0, number = 0;
+  auto Run = [&](const Case& c) { if (++number == only || only == 0) ::Run(c); };
   auto one = [](double) { return 1.0; };
   auto heat = [](double s) { return 1 + 0.4 * std::clamp((s - 20) / 60, 0.0, 1.0); };
   auto cools = [](double s) { return s < 100 ? 1.5 : 1.0; };
+  auto phone = [](double s) { return (s < 1.5 ? 1.5 : 1.0) * (1 + 0.2 * std::clamp((s - 20) / 60, 0.0, 1.0)); };
+  // What a Galaxy Z Fold7 took for them, flat out at three sizes; 20 % more once it is warm.
+  Run({ "Phone: Black Archive (7.8 ms)", 2.1, 5.7, 5, phone, 60, true, 600 });
+  Run({ "Phone: Idol of Creation (15.4 ms)", 3.9, 11.5, 8, phone, 60, true, 600 });
+  Run({ "Phone: Croft Manor (22.7 ms)", 5.4, 17.3, 10, phone, 60, true, 600 });
   Run({ "Room to spare (12 ms)", 3, 9, 6, one });
   Run({ "Just too much (18 ms)", 4, 14, 6, one });
   Run({ "Idol of Creation (27 ms)", 6, 21, 8, one });

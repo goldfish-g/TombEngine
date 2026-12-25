@@ -969,9 +969,56 @@ void main()
         return _depthTarget == resource;
     }
 
-    void Executor::ApplyTextures(const Program& program)
+    void Executor::SetUsedSize(NativeTexture* texture, int width, int height)
     {
-        for (const auto& unit : program.Units)
+        if (texture == nullptr)
+            return;
+
+        bool isWhole = (width >= texture->Width && height >= texture->Height);
+        width = isWhole ? 0 : std::clamp(width, 1, texture->Width);
+        height = isWhole ? 0 : std::clamp(height, 1, texture->Height);
+        if (texture->UsedWidth == width && texture->UsedHeight == height)
+            return;
+
+        FlushPendingDraw();
+        texture->UsedWidth = width;
+        texture->UsedHeight = height;
+    }
+
+    void Executor::ApplyUsedPart(const Program& program, ProgramUnit& unit, const NativeTexture* texture, GLuint sampler)
+    {
+        float part[4];
+        SetWholeTexture(part);
+
+        if (texture != nullptr && texture->IsUsedInPart())
+        {
+            bool isRepeated = (sampler == _pointWrapSampler || sampler == _linearWrapSampler || sampler == _anisotropicWrapSampler);
+            float sign = isRepeated ? -1.0f : 1.0f;
+            part[0] = sign * texture->GetUsedWidth() / texture->Width;
+            part[1] = sign * texture->GetUsedHeight() / texture->Height;
+            part[2] = (texture->GetUsedWidth() - 0.5f) / texture->Width;
+            part[3] = (texture->GetUsedHeight() - 0.5f) / texture->Height;
+
+            if (unit.PartLocation < 0)
+            {
+                static auto told = std::set<const ShaderStageInfo*>{};
+                if (told.insert(program.Pixel).second)
+                    TENLog("WebGL shader " + program.Pixel->Key + " reads the whole of a texture used in part.", LogLevel::Warning);
+
+                return;
+            }
+        }
+
+        if (unit.PartLocation >= 0 && memcmp(part, unit.Part, sizeof(part)) != 0)
+        {
+            memcpy(unit.Part, part, sizeof(part));
+            glUniform4fv(unit.PartLocation, 1, part);
+        }
+    }
+
+    void Executor::ApplyTextures(Program& program)
+    {
+        for (auto& unit : program.Units)
         {
             auto* texture = _textures[unit.StageIndex][unit.TextureRegister];
 
@@ -995,6 +1042,8 @@ void main()
 
             if (texture != nullptr && texture->IsAlwaysFiltered)
                 sampler = _linearClampSampler;
+
+            ApplyUsedPart(program, unit, texture, sampler);
 
             BindTextureUnit(unit.Unit, unit.Target, id, sampler);
         }
@@ -1085,7 +1134,7 @@ void main()
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
-        glViewport(0, 0, view->Width, view->Height);
+        glViewport(0, 0, parent->GetUsedWidth(), parent->GetUsedHeight());
         glUseProgram(_srgbCopyProgram);
         SelectTextureUnit(0);
         glBindTexture(GL_TEXTURE_2D, parent->Texture);
@@ -1110,7 +1159,7 @@ void main()
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
-        glViewport(0, 0, target->Width, target->Height);
+        glViewport(0, 0, target->GetUsedWidth(), target->GetUsedHeight());
         glUseProgram(_depthCopyProgram);
         SelectTextureUnit(0);
         glBindTexture(GL_TEXTURE_2D, depth->Texture);
@@ -1328,6 +1377,21 @@ void main()
         MarkOutputsWritten();
     }
 
+    // Direct3D clears ignore the scissor rectangle. Here they keep to the part of the target in use, so
+    // that a phone's graphics chip needn't go through the rest of it.
+    void Executor::LimitClear(const NativeTexture& target)
+    {
+        if (!target.IsUsedInPart())
+        {
+            glDisable(GL_SCISSOR_TEST);
+            return;
+        }
+
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, 0, target.GetUsedWidth(), target.GetUsedHeight());
+        _scissorDirty = true;
+    }
+
     void Executor::ClearColor(NativeTexture* target, int layer, const float* color)
     {
         if (target == nullptr)
@@ -1338,8 +1402,7 @@ void main()
         BindFramebuffer(GetFramebuffer(targets, layers, 1, nullptr, 0));
         SetDrawBufferMask(_currentFramebuffer, 1, 1u);
 
-        // Direct3D clears ignore the scissor rectangle.
-        glDisable(GL_SCISSOR_TEST);
+        LimitClear(*target);
         glClearBufferfv(GL_COLOR, 0, color);
 
         target->Generation++;
@@ -1360,7 +1423,7 @@ void main()
             GetFramebuffer(_renderTargets, _renderTargetLayers, _renderTargetCount, _depthTarget, _depthLayer) :
             GetFramebuffer(nullptr, nullptr, 0, target, layer));
 
-        glDisable(GL_SCISSOR_TEST);
+        LimitClear(*target);
         glDepthMask(GL_TRUE);
 
         bool hasStencil = (target->InternalFormat == GL_DEPTH24_STENCIL8);
@@ -1398,7 +1461,7 @@ void main()
         _currentFramebuffer = drawFramebuffer;
         SetDrawBufferMask(drawFramebuffer, 1, 1u);
         glDisable(GL_SCISSOR_TEST);
-        glBlitFramebuffer(0, 0, source->Width, source->Height, 0, 0, destination->Width, destination->Height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBlitFramebuffer(0, 0, source->GetUsedWidth(), source->GetUsedHeight(), 0, 0, destination->GetUsedWidth(), destination->GetUsedHeight(), GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
         destination->Generation++;
         _currentFramebuffer = 0xFFFFFFFF;
