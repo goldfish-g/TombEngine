@@ -3,6 +3,7 @@
 
 #include <filesystem>
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/gui.h"
 #include "Game/Lara/lara_fire.h"
 #include "Game/pickup/pickup_ammo.h"
@@ -132,6 +133,9 @@ Must be true or false
 @tparam bool enabled True or false.
 */
 	tableFlow.set_function(ScriptReserved_EnableMassPickup, &FlowHandler::EnableMassPickup, this);
+
+	// Turns on what Arms Race (level 3457 on TRCustoms) changed in its engine. See Game/ArmsRace/ArmsRace.h.
+	tableFlow.set_function("EnableArmsRace", [this]() { ArmsRace::Enable(*_handler.GetState()); });
 
 /*** Returns the level by index.
 Indices depend on the order in which AddLevel was called; the first added will

@@ -3,6 +3,7 @@
 
 #include <filesystem>
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/floordata.h"
 #include "Game/control/box.h"
@@ -610,8 +611,9 @@ const std::vector<unsigned char> SaveGame::Build()
 	Save::TightropeControlDataBuilder tightropeControl{ fbb };
 	tightropeControl.add_balance(Lara.Control.Tightrope.Balance);
 	tightropeControl.add_can_dismount(Lara.Control.Tightrope.CanDismount);
-	tightropeControl.add_tightrope_item(Lara.Control.Tightrope.TightropeItem);
-	tightropeControl.add_time_on_tightrope(Lara.Control.Tightrope.TimeOnTightrope);
+	// Arms Race has no tightropes and keeps its two timers here, which needs no change to the format.
+	tightropeControl.add_tightrope_item(ArmsRace::Enabled ? ArmsRace::FreezeTimer : Lara.Control.Tightrope.TightropeItem);
+	tightropeControl.add_time_on_tightrope(ArmsRace::Enabled ? ArmsRace::AntiGravTimer : Lara.Control.Tightrope.TimeOnTightrope);
 	auto tightropeControlOffset = tightropeControl.Finish();
 
 	Save::WeaponControlDataBuilder weaponControl{ fbb };
@@ -2239,6 +2241,13 @@ static void ParsePlayer(const Save::SaveGame* s)
 	Lara.Control.Tightrope.CanDismount = s->lara()->control()->tightrope()->can_dismount();
 	Lara.Control.Tightrope.TightropeItem = s->lara()->control()->tightrope()->tightrope_item();
 	Lara.Control.Tightrope.TimeOnTightrope = s->lara()->control()->tightrope()->time_on_tightrope();
+
+	if (ArmsRace::Enabled)
+	{
+		ArmsRace::FreezeTimer = Lara.Control.Tightrope.TightropeItem;
+		ArmsRace::AntiGravTimer = Lara.Control.Tightrope.TimeOnTightrope;
+	}
+
 	Lara.Control.WaterStatus = (WaterStatus)s->lara()->control()->water_status();
 	Lara.Status.Air = s->lara()->status()->air();
 	Lara.Status.Exposure = s->lara()->status()->exposure();
@@ -2863,6 +2872,9 @@ static void ParseLevel(const Save::SaveGame* s, bool hubMode)
 		item->Animation.IsAirborne = savedItem->is_airborne();
 		item->Collidable = savedItem->collidable();
 		item->LookedAt = savedItem->looked_at();
+
+		if (ArmsRace::Enabled)
+			item->AfterDeath = savedItem->after_death();
 
 		item->Effect.Type = (EffectType)savedItem->effect_type();
 		item->Effect.PrimaryEffectColor = ToVector3(savedItem->effect_primary_colour());

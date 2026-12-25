@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Renderer/Renderer.h"
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/sphere.h"
 #include "Game/effects/Decal.h"
@@ -538,6 +539,13 @@ namespace TEN::Renderer
 			// by GetJointPosition functions and similars
 			if (!inFrustum)
 				continue;
+
+			// Nodes only show their pulse.
+			if (ArmsRace::Enabled && item.ObjectNumber == ID_LARA_DOUBLE)
+			{
+				ArmsRace::SetNodeDrawn(itemNumber);
+				continue;
+			}
 
 			CalculateLightFades(&newItem);
 			CollectLightsForItem(&newItem);

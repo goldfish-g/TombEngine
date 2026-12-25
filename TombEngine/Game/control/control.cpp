@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Game/control/control.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/control/flipeffect.h"
@@ -242,6 +243,7 @@ GameStatus GamePhase(bool insideMenu)
 
 	// Update HUD.
 	g_Hud.Update(*LaraItem);
+	ArmsRace::Update();
 	g_DrawItems.Update();
 	UpdateFadeScreenAndCinematicBars();
 
@@ -574,6 +576,7 @@ void CleanUp()
 	// Clear HUD.
 	g_Hud.Clear();
 	g_DrawItems.Clear();
+	ArmsRace::Reset();
 
 	// Clear soundtrack masks.
 	ClearSoundTrackMasks();

@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Game/control/trigger.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/floordata.h"
 #include "Game/collision/Point.h"
@@ -183,6 +184,9 @@ bool SwitchTrigger(short itemNumber, short timer)
 	// Handle pulley.
 	if (item.ObjectNumber == ID_PULLEY)
 		return TriggerPulley(itemNumber, timer);
+
+	if (ArmsRace::IsPlatformSwitch(item) && ArmsRace::TriggerPlatformSwitch(item))
+		return true;
 
 	// Handle switches.
 	if (item.Status == ITEM_DEACTIVATED)
@@ -433,6 +437,7 @@ void TestTriggers(int x, int y, int z, FloorInfo* floor, Activator activator, bo
 	int flip = NO_VALUE;
 	int newEffect = NO_VALUE;
 	int keyResult = 0;
+	bool isPlatformRising = false;
 
 	auto data = GetTriggerIndex(floor, x, y, z);
 
@@ -494,6 +499,8 @@ void TestTriggers(int x, int y, int z, FloorInfo* floor, Activator activator, bo
 
 			if (!SwitchTrigger(value, timer))
 				return;
+
+			isPlatformRising = (ArmsRace::IsPlatformSwitch(g_Level.Items[value]) && g_Level.Items[value].ItemFlags[1] < 0);
 
 			switchOff = (triggerType == TRIGGER_TYPES::SWITCH && timer &&
 				g_Level.Items[value].Animation.ActiveState == (g_Level.Items[value].ObjectNumber == ID_JUMP_SWITCH ? SWITCH_OFF : SWITCH_ON));
@@ -619,7 +626,10 @@ void TestTriggers(int x, int y, int z, FloorInfo* floor, Activator activator, bo
 			{
 				if (heavyFlags >= 0)
 				{
-					item->Flags ^= (flags & CODE_BITS);
+					if (isPlatformRising)
+						item->Flags |= (flags & CODE_BITS);
+					else
+						item->Flags ^= (flags & CODE_BITS);
 
 					if (flags & ONESHOT)
 						item->Flags |= SWONESHOT;
