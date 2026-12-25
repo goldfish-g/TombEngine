@@ -16,6 +16,7 @@
 #include "Renderer/Graphics/ITexture2D.h"
 #include "Renderer/Graphics/ITexture3D.h"
 #include "Renderer/Graphics/IVertexBuffer.h"
+#include "Renderer/Native/WebGL2/WebGL2CommandQueue.h"
 #include "Renderer/RendererEnums.h"
 
 namespace TEN::Renderer::Native::WebGL2
@@ -69,6 +70,16 @@ namespace TEN::Renderer::Native::WebGL2
         unsigned int	   UploadedVersion = 0xFFFFFFFF;
         const BlockLayout* UploadedLayout  = nullptr;
         int				   DirtyBytes	   = 0;
+
+        // Recording thread: what it was given last (see CommandList::AddUniforms).
+        RecordedUniforms Recorded = {};
+
+        // Main thread: where the list that runs now has its contents, NO_VALUE when it wasn't
+        // given any in it. Then Data has them.
+        int	 ListOffset	   = NO_VALUE;
+        int	 ListUnread	   = 0;
+        int	 ListSize	   = 0;
+        bool IsDataBehind  = false; // Data doesn't have those of the list yet.
     };
 
     struct NativeInputElement

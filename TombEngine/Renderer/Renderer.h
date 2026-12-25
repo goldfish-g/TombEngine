@@ -646,7 +646,12 @@ namespace TEN::Renderer
         template <typename CBuff>
         inline void UpdateConstantBuffer(CBuff* data, IConstantBuffer* cb, int size = 0) noexcept
 		{
-			_graphicsDevice->UpdateConstantBuffer(cb, data, size);
+			// Static objects have no bones, 2 KB of what each of thousands of draws would upload.
+			int unread = 0;
+			if constexpr (std::is_same_v<CBuff, CObjectsBuffer>)
+				unread = (data->Skinned == (int)SkinningMode::Static) ? (int)offsetof(CObjectsBuffer, Skinned) : 0;
+
+			_graphicsDevice->UpdateConstantBufferPart(cb, data, size, unread);
 			_numConstantBufferUpdates++;
             _numConstantBufferBytes += (size > 0 && size < (int)sizeof(CBuff)) ? size : (int)sizeof(CBuff);
 		}

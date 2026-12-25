@@ -829,17 +829,31 @@ namespace TEN::Renderer::Native::WebGL2
 
     void WebGL2GraphicsDevice::UpdateConstantBuffer(IConstantBuffer* constantBuffer, void* data, int size)
     {
+        UpdateConstantBufferPart(constantBuffer, data, size, 0);
+    }
+
+    void WebGL2GraphicsDevice::UpdateConstantBufferPart(IConstantBuffer* constantBuffer, void* data, int size, int unread)
+    {
         auto* buffer = static_cast<WebGL2ConstantBuffer*>(constantBuffer);
         if (buffer == nullptr || data == nullptr)
             return;
 
         // As in Direct3D 11: a size copies only that much from the start.
         int bytes = (size > 0 && size < buffer->GetSize()) ? size : buffer->GetSize();
-        auto copy = std::vector<unsigned char>((unsigned char*)data, (unsigned char*)data + bytes);
 
         auto* native = buffer->GetNativeBuffer();
         auto* executor = &_executor;
-        RecordState([executor, native, copy = std::move(copy)]() mutable { executor->UpdateConstantBuffer(native, copy); });
+        if (_uploadsSingly)
+        {
+            auto copy = std::vector<unsigned char>((unsigned char*)data, (unsigned char*)data + bytes);
+            RecordState([executor, native, copy = std::move(copy)]() mutable { executor->UpdateConstantBuffer(native, copy); });
+            return;
+        }
+
+        _queue.RecordUniforms(native->Recorded, (const unsigned char*)data, unread, bytes, [=](int offset)
+        {
+            return [=]() { executor->UpdateConstantBuffer(native, offset, unread, bytes); };
+        });
     }
 
     void WebGL2GraphicsDevice::BindConstantBuffer(ShaderStage shaderStage, ConstantBufferRegister constantBufferType, IConstantBuffer* buffer)
@@ -1161,7 +1175,10 @@ namespace TEN::Renderer::Native::WebGL2
             _maxAnisotropy, maxBlockSize, _parallelShaderCompile), LogLevel::Info);
 
         _executor.Initialize(&_shaders, _floatLinear, _maxAnisotropy);
-        _queue.SetFlush(&Executor::FlushPendingDrawOf, &_executor);
+        _queue.SetHooks(_executor.GetListHooks());
+
+        // For a page to compare: &uploads=single (see ten-web/play.html).
+        _uploadsSingly = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSingleUploads'] ? 1 : 0; });
     }
 
     void WebGL2GraphicsDevice::Initialize()

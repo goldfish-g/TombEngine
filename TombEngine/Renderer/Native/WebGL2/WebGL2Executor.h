@@ -15,6 +15,7 @@ namespace TEN::Renderer::Native::WebGL2
     using namespace TEN::Renderer::Structures;
 
     constexpr auto MAX_CONSTANT_BUFFER_REGISTERS = 16;
+    constexpr auto LIST_UNIFORM_BUFFERS = 4;
     constexpr auto MAX_TEXTURE_REGISTERS		 = 32;
     constexpr auto MAX_SAMPLER_REGISTERS		 = 16;
     constexpr auto MAX_RENDER_TARGETS			 = 8;
@@ -67,6 +68,7 @@ namespace TEN::Renderer::Native::WebGL2
     void SelectTextureUnit(int unit);
     void BindUniformBufferTarget(GLuint buffer);
     void BindUniformBufferBase(int index, GLuint buffer); // Binds the target too, as GL does.
+    void BindUniformBufferRange(int index, GLuint buffer, int offset, int size); // The same.
     void ForgetUniformBuffer(GLuint buffer); // Before deleting a buffer, whose number GL may give again.
 
     // WebGL work the executor did, counted for the page's frame report (TENWebGetFrameStat).
@@ -141,6 +143,8 @@ namespace TEN::Renderer::Native::WebGL2
         GLuint _boundTextures[MAX_TEXTURE_UNITS] = {};
         GLuint _boundSamplers[MAX_TEXTURE_UNITS] = {};
         GLuint _boundUniformBuffers[MAX_CONSTANT_BUFFER_REGISTERS] = {};
+        int	   _boundUniformOffsets[MAX_CONSTANT_BUFFER_REGISTERS] = {}; // Of a range; NO_VALUE: the whole buffer.
+        int	   _boundUniformSizes[MAX_CONSTANT_BUFFER_REGISTERS]   = {};
         GLuint _boundElementBuffer = 0;
         bool   _enabledAttributes[MAX_VERTEX_ATTRIBUTES] = {};
         const Program* _inputsProgram = nullptr;
@@ -169,6 +173,18 @@ namespace TEN::Renderer::Native::WebGL2
         NativeBuffer		 _streamNative = {};
         NativeConstantBuffer _smaaBuffer   = {};
         std::vector<unsigned char> _repackBuffer = {};
+
+        // The contents constant buffers are given in a list of commands go to the GPU at once,
+        // before its first draw, and each draw is bound to its part of them (see BeginList). The
+        // lists take turns with a few buffers, so that none is written while the GPU may still
+        // read it for an earlier frame.
+        GLuint				 _listUniformBuffers[LIST_UNIFORM_BUFFERS]		   = {};
+        int					 _listUniformBufferSizes[LIST_UNIFORM_BUFFERS]	   = {};
+        int					 _listUniformBuffer = 0;
+        const unsigned char* _listUniforms		= nullptr;
+        std::vector<NativeConstantBuffer*> _listConstantBuffers = {}; // Those given contents in the list.
+
+        void FetchFromList(NativeConstantBuffer& buffer);
 
         GLuint GetFramebuffer(NativeTexture* const* targets, const int* layers, int count, NativeTexture* depth, int depthLayer);
         void   BindFramebuffer(GLuint framebuffer);
@@ -226,10 +242,15 @@ namespace TEN::Renderer::Native::WebGL2
         // any other command (CommandList::ExecuteAndClear calls FlushPendingDraw).
         void DrawIndexed(int count, int baseIndex, int baseVertex, int instances);
         void FlushPendingDraw();
-        static void FlushPendingDrawOf(void* executor)
-        {
-            ((Executor*)executor)->FlushPendingDraw();
-        }
+
+        // Around the commands of a list. The first takes the contents of the constant buffers in it:
+        // written into a buffer of their own one by one between the draws, a buffer still in use
+        // each time, they made the driver of a phone keep a copy of the whole buffer (64 KB for the
+        // objects') for each. A scene of 4,000 draws needed more memory than it had, and the browser
+        // took the graphics away.
+        void BeginList(const unsigned char* uniforms, int size);
+        void EndList();
+        CommandListHooks GetListHooks();
 
         void DrawArrays(int count, int baseVertex, int instances);
         void DrawPrimitives(const std::vector<Vertex>& vertices, GLenum topology);
@@ -244,6 +265,9 @@ namespace TEN::Renderer::Native::WebGL2
 
         void Present(NativeTexture* backBuffer);
         void UpdateConstantBuffer(NativeConstantBuffer* buffer, std::vector<unsigned char>& data);
+
+        // The same with contents that are in the uniform data of the list, from an offset.
+        void UpdateConstantBuffer(NativeConstantBuffer* buffer, int offset, int unread, int size);
         void ReadPixels(NativeTexture* source, std::vector<unsigned char>& pixels);
 
         // Binds an index buffer to fill it. That changes the vertex array's binding, which is tracked here.

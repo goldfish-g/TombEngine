@@ -52,6 +52,7 @@ namespace TEN::Renderer::Native::WebGL2
         Viewport	   _viewportToolkit = {};
         NativeTexture* _backBuffer	  = nullptr;
         size_t		   _recordedUploadBytes = 0; // Texture data recorded since the last hand-over.
+        bool		   _uploadsSingly		= false; // Constant buffers as before Executor::BeginList, for a page to compare.
 
         NativeTexture* CreateNativeTexture(GLenum target, SurfaceFormat format, int width, int height, int layers, int levels);
         NativeTexture* CreateNativeDepth(DepthFormat format, int width, int height, int layers);
@@ -135,6 +136,7 @@ namespace TEN::Renderer::Native::WebGL2
 
         std::unique_ptr<IConstantBuffer> CreateConstantBuffer(int size, std::string name) override;
         void UpdateConstantBuffer(IConstantBuffer* constantBuffer, void* data, int size = 0) override;
+        void UpdateConstantBufferPart(IConstantBuffer* constantBuffer, void* data, int size, int unread) override;
         void BindConstantBuffer(ShaderStage shaderStage, ConstantBufferRegister constantBufferType, IConstantBuffer* buffer) override;
 
         std::unique_ptr<IStructuredBuffer> CreateStructuredBuffer(int stride, int elementCount, std::wstring name) override;

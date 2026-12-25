@@ -74,6 +74,10 @@ namespace TEN::Renderer::Graphics
 		virtual std::unique_ptr<IConstantBuffer> CreateConstantBuffer(int size, std::string name) = 0;
 
 		virtual void UpdateConstantBuffer(IConstantBuffer* constantBuffer, void* data, int size = 0) = 0;
+
+		// The same where the draws that follow don't read the first bytes (unread), which a device
+		// may then leave out.
+		virtual void UpdateConstantBufferPart(IConstantBuffer* constantBuffer, void* data, int size, int unread) { UpdateConstantBuffer(constantBuffer, data, size); }
 		virtual void BindConstantBuffer(ShaderStage shaderStage, ConstantBufferRegister constantBufferType, IConstantBuffer* buffer) = 0;
 
 		virtual std::unique_ptr<IStructuredBuffer> CreateStructuredBuffer(int stride, int elementCount, std::wstring name) = 0;
