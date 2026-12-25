@@ -268,14 +268,23 @@ namespace TEN::Renderer::Native::WebGL2
     // Set while the page draws the frames itself (see TENWebHoldFrames).
     static bool AreFramesHeld = false;
 
+    // The browser takes the graphics away where the device runs short of memory, among other
+    // reasons. Nothing made for the chip is left then, and a command that asks for something gets
+    // null. The page gets the event webglcontextlost, and starts the engine anew.
+    static bool AreGraphicsLost()
+    {
+        return emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context());
+    }
+
     void ExecuteBrowserFrame(float smallestSceneScale)
     {
         auto* device = WebGL2GraphicsDevice::GetInstance();
-        if (device == nullptr)
+        if (device == nullptr || AreGraphicsLost())
             return;
 
         auto& sceneScale = device->GetSceneScaleControl();
         sceneScale.SetSmallestScale(smallestSceneScale);
+        sceneScale.SetFrameTime(1000.0 / (g_Configuration.EnableHighFramerate ? 60 : 30));
 
         if (AreFramesHeld)
         {
@@ -1472,8 +1481,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void TENWebHoldFrames(int hold)
 
 extern "C" EMSCRIPTEN_KEEPALIVE int TENWebDrawFrame()
 {
-    auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
-    return (device != nullptr && device->ExecuteFrame()) ? 1 : 0;
+    using namespace TEN::Renderer::Native::WebGL2;
+
+    auto* device = WebGL2GraphicsDevice::GetInstance();
+    return (device != nullptr && !AreGraphicsLost() && device->ExecuteFrame()) ? 1 : 0;
 }
 
 // Also to measure: 0 ambient occlusion on or off, 1 the antialiasing (AntialiasingMode), as the

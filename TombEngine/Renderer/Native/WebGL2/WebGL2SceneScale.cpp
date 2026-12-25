@@ -96,6 +96,9 @@ namespace TEN::Renderer::Native::WebGL2
     void SceneScaleControl::PollFences()
     {
         double now = emscripten_get_now();
+        if (emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context()))
+            _fences.clear();
+
         while (!_fences.empty())
         {
             GLint status = GL_UNSIGNALED;
