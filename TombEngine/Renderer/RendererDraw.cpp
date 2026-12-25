@@ -131,6 +131,24 @@ namespace TEN::Renderer
 		}
 	}
 
+	bool Renderer::IsInShadowLightReach(const RendererItem& item, const Vector3& lightPos)
+	{
+		// Its shadow falls farther away than it is itself, where the light adds nothing to darken.
+		// The margin is for what is drawn besides the meshes, such as hair.
+		constexpr auto MARGIN = BLOCK(0.25f);
+
+		for (int i = 0; i < item.MeshIndex.size(); i++)
+		{
+			auto sphere = BoundingSphere();
+			GetMesh(item.MeshIndex[i])->Sphere.Transform(sphere, item.InterpolatedAnimationTransforms[i] * item.InterpolatedWorld);
+
+			if (Vector3::Distance(sphere.Center, lightPos) - sphere.Radius - MARGIN < _shadowLight->Out)
+				return true;
+		}
+
+		return false;
+	}
+
 	void Renderer::RenderShadowMap(RendererItem* item, RenderView& renderView)
 	{
 		// Doesn't cast shadow.
@@ -149,13 +167,23 @@ namespace TEN::Renderer
 		if (_shadowLight->Type != LightType::Point && _shadowLight->Type != LightType::Spot)
 			return;
 
-		// Reset GPU state.
-		SetBlendMode(BlendMode::Opaque);
-		SetCullMode(CullMode::CounterClockwise);
-
 		auto shadowLightPos = (_shadowLight->Hash == 0) ?
 			_shadowLight->Position :
 			Vector3::Lerp(_shadowLight->PrevPosition, _shadowLight->Position, GetInterpolationFactor());
+
+		if (!IsInShadowLightReach(*item, shadowLightPos))
+			return;
+
+		// Without any caster, the shadow map is neither cleared nor read.
+		if (!_hasShadowCasters)
+		{
+			ClearShadowMap();
+			_hasShadowCasters = true;
+		}
+
+		// Reset GPU state.
+		SetBlendMode(BlendMode::Opaque);
+		SetCullMode(CullMode::CounterClockwise);
 
 		static constexpr Vector3 forwardVectors[6] =
 		{
@@ -2173,7 +2201,6 @@ namespace TEN::Renderer
 		_gameCamera.Clear();
 
 		ResetItems();
-		ClearShadowMap();
 	}
 
 	void Renderer::RenderScene(IRenderSurface2D* renderTarget, RenderView& view, SceneRenderMode renderMode)
@@ -2978,6 +3005,7 @@ namespace TEN::Renderer
 	{
 		RenderBlobShadows(renderView);
 
+		_hasShadowCasters = false;
 		if (g_Configuration.ShadowType != ShadowMode::None)
 		{
 			for (auto room : renderView.RoomsToDraw)
@@ -3398,7 +3426,7 @@ namespace TEN::Renderer
 				} 
 
 				// Set shadow map data and bind shadow map texture.
-				if (_shadowLight != nullptr)
+				if (_shadowLight != nullptr && _hasShadowCasters)
 				{
 					BindLight(*_shadowLight, &_stShadowMap.Light, 0);
 					_stShadowMap.ShadowMapSize = g_Configuration.ShadowMapSize;

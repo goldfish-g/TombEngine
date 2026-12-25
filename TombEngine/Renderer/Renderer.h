@@ -219,6 +219,7 @@ namespace TEN::Renderer
 		int _frozenLightCount = NO_VALUE;
 		std::vector<RendererLight> _dynamicLights[2];
 		RendererLight* _shadowLight;
+		bool _hasShadowCasters = false;
 
 		// Lines
 
@@ -500,6 +501,7 @@ namespace TEN::Renderer
 		void RenderOptionsMenu(Menu menu, int initialY);
 		void RenderNewInventory();
 		void RenderBlobShadows(RenderView& renderView);
+		bool IsInShadowLightReach(const RendererItem& item, const Vector3& lightPos);
 		void RenderShadowMap(RendererItem* item, RenderView& view);
 		void RenderItemShadows(RenderView& renderView);
 		void SetBlendMode(BlendMode blendMode, bool force = false);
