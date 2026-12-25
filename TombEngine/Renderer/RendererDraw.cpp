@@ -1585,12 +1585,9 @@ namespace TEN::Renderer
 		SetCullMode(CullMode::CounterClockwise);
 	}
 
-	void Renderer::AddDebugLine(const Vector3& origin, const Vector3& target, const Color& color, RendererDebugPage page)
+	void Renderer::AddLine3D(const Vector3& origin, const Vector3& target, const Color& color)
 	{
 		if (_isLocked)
-			return;
-
-		if (!DebugMode || (_debugPage != page && page != RendererDebugPage::None))
 			return;
 
 		auto line = RendererLine3D{};
@@ -1599,6 +1596,14 @@ namespace TEN::Renderer
 		line.Color = color;
 
 		_lines3DToDraw.push_back(line);
+	}
+
+	void Renderer::AddDebugLine(const Vector3& origin, const Vector3& target, const Color& color, RendererDebugPage page)
+	{
+		if (!DebugMode || (_debugPage != page && page != RendererDebugPage::None))
+			return;
+
+		AddLine3D(origin, target, color);
 	}
 
 	void Renderer::AddDebugTriangle(const Vector3& vertex0, const Vector3& vertex1, const Vector3& vertex2, const Color& color, RendererDebugPage page)
