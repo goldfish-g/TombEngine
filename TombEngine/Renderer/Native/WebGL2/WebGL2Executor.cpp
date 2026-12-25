@@ -984,6 +984,15 @@ void main()
         texture->UsedHeight = height;
     }
 
+    void Executor::SetContents(NativeTexture* texture, NativeTexture* contents)
+    {
+        if (texture->Contents == contents)
+            return;
+
+        FlushPendingDraw();
+        texture->Contents = contents;
+    }
+
     void Executor::ApplyUsedPart(const Program& program, ProgramUnit& unit, const NativeTexture* texture, GLuint sampler)
     {
         float part[4];
@@ -1020,6 +1029,8 @@ void main()
         for (auto& unit : program.Units)
         {
             auto* texture = _textures[unit.StageIndex][unit.TextureRegister];
+            if (texture != nullptr && texture->Contents != nullptr)
+                texture = texture->Contents;
 
             GLuint id = GetZeroTexture(unit.Target);
             bool isFloat32 = false;

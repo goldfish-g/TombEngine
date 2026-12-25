@@ -21,6 +21,9 @@ namespace TEN::Renderer::Native::WebGL2
     // Texture data recorded before it goes to the main thread without waiting for a frame.
     constexpr size_t UPLOAD_HANDOVER_BYTES = 64 << 20;
 
+    // The contents kept of a structured buffer (see WebGL2StructuredBuffer).
+    constexpr size_t STRUCTURED_CONTENTS_MAX = 1024;
+
     // The frame statistic (see GetFrameStat) that is the game logic's time, after the executor's counts.
     constexpr auto FRAME_STAT_CONTROL_TIME = 20;
 

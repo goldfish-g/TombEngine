@@ -195,6 +195,8 @@ namespace TEN::Renderer::Native::WebGL2
     WebGL2StructuredBuffer::~WebGL2StructuredBuffer()
     {
         _device->ReleaseTexture(_native);
+        for (auto& [key, contents] : _contents)
+            _device->ReleaseTexture(contents);
     }
 
     WebGL2InputLayout::WebGL2InputLayout(WebGL2GraphicsDevice* device, NativeInputLayout* native) :
@@ -963,25 +965,49 @@ namespace TEN::Renderer::Native::WebGL2
         int stride = structured->GetStride();
         int texelsPerElement = (stride + 15) / 16;
         int count = std::min(elementCount, structured->GetElementCount());
-        auto texels = std::vector<unsigned char>(count * texelsPerElement * 16);
+        auto texels = std::string(count * texelsPerElement * 16, '\0');
         for (int i = 0; i < count; i++)
             memcpy(texels.data() + i * texelsPerElement * 16, (const unsigned char*)data + i * stride, stride);
 
         auto* native = structured->GetNativeTexture();
-        int width = _shaders.GetDataTextureWidth();
-        Record([native, width, texels = std::move(texels)]()
+        auto* executor = &_executor;
+        auto& kept = structured->GetContents();
+        auto  it = kept.find(texels);
+        if (it == kept.end())
         {
+            // Of levels before, for the most part.
+            if (kept.size() >= STRUCTURED_CONTENTS_MAX)
+            {
+                Record([executor, native]() { executor->SetContents(native, nullptr); });
+                for (auto& [key, contents] : kept)
+                    ReleaseTexture(contents);
+
+                kept.clear();
+            }
+
+            // As the shaders read them: rows of that many texels.
             int texelCount = (int)texels.size() / 16;
-            int fullRows = texelCount / width;
-            int remainder = texelCount % width;
+            int rowWidth = _shaders.GetDataTextureWidth();
+            int height = (texelCount + rowWidth - 1) / rowWidth;
+            auto* contents = CreateNativeTexture(GL_TEXTURE_2D, SurfaceFormat::SF_RGBA32_Float, std::min(texelCount, rowWidth), height, 1, 1);
+            Record([contents, texels, texelCount, rowWidth]()
+            {
+                int fullRows = texelCount / rowWidth;
+                int remainder = texelCount % rowWidth;
 
-            BeginTextureUpload(GL_TEXTURE_2D, native->Texture);
-            if (fullRows > 0)
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, fullRows, GL_RGBA, GL_FLOAT, texels.data());
+                BeginTextureUpload(GL_TEXTURE_2D, contents->Texture);
+                if (fullRows > 0)
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rowWidth, fullRows, GL_RGBA, GL_FLOAT, texels.data());
 
-            if (remainder > 0)
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, fullRows, remainder, 1, GL_RGBA, GL_FLOAT, texels.data() + fullRows * width * 16);
-        });
+                if (remainder > 0)
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, fullRows, remainder, 1, GL_RGBA, GL_FLOAT, texels.data() + fullRows * rowWidth * 16);
+            });
+
+            it = kept.emplace(std::move(texels), contents).first;
+        }
+
+        auto* contents = it->second;
+        RecordState([executor, native, contents]() { executor->SetContents(native, contents); });
     }
 
     void WebGL2GraphicsDevice::BindStructuredBuffer(ShaderStage shaderStage, TextureRegister registerType, IStructuredBuffer* buffer)

@@ -236,6 +236,7 @@ namespace TEN::Renderer::Native::WebGL2
         // Has a texture read, copied and refreshed as if it were of that size, which its first pixels
         // are. What is drawn to it keeps to that part by the viewport.
         void SetUsedSize(NativeTexture* texture, int width, int height);
+        void SetContents(NativeTexture* texture, NativeTexture* contents);
         void LimitClear(const NativeTexture& target);
         void ClearState();
 
