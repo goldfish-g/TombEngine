@@ -2,6 +2,7 @@
 #include "Renderer/Renderer.h"
 
 #include "Game/spotcam.h"
+#include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 
 namespace TEN::Renderer
 {
@@ -228,10 +229,17 @@ namespace TEN::Renderer
 		_graphicsDevice->ClearDepthStencil(renderTarget->GetDepthTarget(), DepthStencilClearFlags::DepthAndStencil, 1.0f, 0);
 		_graphicsDevice->BindRenderTarget(renderTarget->GetRenderTarget(), renderTarget->GetDepthTarget());
 
+		// Scaled up with a filter also where the game shows its textures without.
 		bool isScaled = (_drawSize != _stPostProcessBuffer.ViewportSize);
+		if (isScaled)
+			_graphicsDevice->BindSamplers(false);
+
 		BindTexture(TextureRegister::ColorMap, _postProcessRenderTarget[currentRenderTarget]->GetRenderTarget(), isScaled ? SamplerStateRegister::LinearClamp : SamplerStateRegister::PointWrap);
 
 		DrawTriangles(3, 0);
+
+		if (isScaled)
+			_graphicsDevice->BindSamplers(g_GameFlow->IsPointFilterEnabled());
 
 		_doingFullscreenPass = false;
 	}
