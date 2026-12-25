@@ -293,7 +293,9 @@ namespace TEN::Renderer::Native::WebGL2
         }
 
         double now = emscripten_get_now();
-        sceneScale.OnRefresh(now, device->ExecuteFrame());
+        bool hasFrame = device->ExecuteFrame();
+        double refreshTime = EM_ASM_DOUBLE({ return document.timeline ? document.timeline.currentTime : performance.now(); });
+        sceneScale.OnRefresh(now, refreshTime, hasFrame, device->GetFrameReadyTime());
     }
 
     float WebGL2GraphicsDevice::GetSceneScale()
@@ -357,6 +359,15 @@ namespace TEN::Renderer::Native::WebGL2
 
         case FRAME_STAT_HELD_SCALE:
             return _sceneScale.GetHeldScale();
+
+        case FRAME_STAT_LATE_FRAMES:
+            return _sceneScale.LateByChip;
+
+        case FRAME_STAT_LATE_FRAMES + 1:
+            return _sceneScale.LateByEngine;
+
+        case FRAME_STAT_LATE_FRAMES + 2:
+            return _sceneScale.LateByPage;
 
         default:
             // The executor's counts (ExecutorCount) follow.
@@ -1337,11 +1348,53 @@ namespace TEN::Renderer::Native::WebGL2
 
         // The program of a pair starts compiling now, while the level loads, rather than
         // when first drawn with, which stalled that frame.
-        if (shader->VertexStage != nullptr && shader->PixelStage != nullptr)
+        auto prepare = [this](const ShaderStageInfo* vertex, const ShaderStageInfo* pixel)
         {
-            auto* vertex = shader->VertexStage;
-            auto* pixel = shader->PixelStage;
             Record([this, vertex, pixel]() { _shaders.PrepareProgram(vertex, pixel); });
+        };
+
+        if (shader->VertexStage != nullptr && shader->PixelStage != nullptr)
+            prepare(shader->VertexStage, shader->PixelStage);
+
+        // So do those of stages loaded one by one, as far as every level draws with them.
+        struct StagePair { const char* VertexFile; const char* Vertex; const char* PixelFile; const char* Pixel; };
+        static constexpr StagePair PAIRS[] =
+        {
+            { "GBuffer", "Rooms", "GBuffer", "" },
+            { "GBuffer", "Objects", "GBuffer", "" },
+            { "Rooms", "", "Rooms", "" },
+            { "PostProcess", "", "SSAO", "" },
+            { "PostProcess", "", "SSAO", "Blur" },
+            { "PostProcess", "", "PostProcess", "Downscale" },
+            { "PostProcess", "", "PostProcess", "Blur" },
+            { "PostProcess", "", "PostProcess", "GlowCombine" },
+            { "PostProcess", "", "PostProcess", "FinalPass" },
+            { "PostProcess", "", "FXAA", "" },
+            { "SMAA", "EdgeDetection", "SMAA", "ColorEdgeDetection" },
+            { "HUD", "", "HUD", "ColoredHUD" },
+            { "HUD", "", "HUD", "TexturedHUD" },
+            { "HUD", "", "HUD", "TexturedHUDBar" }
+        };
+
+        auto lock = std::lock_guard<std::mutex>(_shaderMutex);
+        auto name = request.FileName + "|" + request.EntryPoint;
+        if (shader->VertexStage != nullptr)
+            _loadedStages["VS|" + name] = shader->VertexStage;
+
+        if (shader->PixelStage != nullptr)
+            _loadedStages["PS|" + name] = shader->PixelStage;
+
+        for (const auto& pair : PAIRS)
+        {
+            auto vertexName = std::string(pair.VertexFile) + "|" + pair.Vertex;
+            auto pixelName = std::string(pair.PixelFile) + "|" + pair.Pixel;
+            if (name != vertexName && name != pixelName)
+                continue;
+
+            auto vertex = _loadedStages.find("VS|" + vertexName);
+            auto pixel = _loadedStages.find("PS|" + pixelName);
+            if (vertex != _loadedStages.end() && pixel != _loadedStages.end())
+                prepare(vertex->second, pixel->second);
         }
 
         // SMAA is compiled for a screen size on Windows. Here it is told that of the viewport when

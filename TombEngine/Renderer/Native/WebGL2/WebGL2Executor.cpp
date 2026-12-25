@@ -636,10 +636,9 @@ void main()
                 glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, depth->Texture, 0);
         }
 
-        auto status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        if (status != GL_FRAMEBUFFER_COMPLETE)
-            TENLog("WebGL framebuffer incomplete: " + std::to_string(status), LogLevel::Warning);
-
+        // Not asked whether it is complete: the answer waits until the browser has done all it was
+        // given before, which held up a level's first frame for some 0.4 s. Drawing to one that isn't
+        // is a WebGL error, which a page can ask for (see ten-web/glcheck.js).
         _framebuffers[key] = framebuffer;
         return framebuffer;
     }

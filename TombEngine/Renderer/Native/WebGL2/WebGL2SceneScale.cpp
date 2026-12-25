@@ -37,6 +37,7 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto NO_GAIN_PAUSE		= 60000.0;
     constexpr auto MAX_NO_GAIN_PAUSE	= 960000.0;
     constexpr auto POLL_INTERVAL		= 2;
+    constexpr auto CLOCK_OFFSET_DRIFT	= 0.01;		// A refresh.
 
     SceneScaleControl::SceneScaleControl()
     {
@@ -146,12 +147,12 @@ namespace TEN::Renderer::Native::WebGL2
 
     // A display may refresh less than 60 times a second, as a phone's does when it saves power. That
     // shows while the chip isn't busy: a browser also asks for fewer frames when it is behind.
-    void SceneScaleControl::WatchDisplay(double now)
+    void SceneScaleControl::WatchDisplay(double refreshTime)
     {
         if (_lastRefresh > 0.0)
-            _refreshes.push_back(now - _lastRefresh);
+            _refreshes.push_back(refreshTime - _lastRefresh);
 
-        _lastRefresh = now;
+        _lastRefresh = refreshTime;
         if (_refreshes.size() < 21)
             return;
 
@@ -163,27 +164,32 @@ namespace TEN::Renderer::Native::WebGL2
             _displayTime = time;
     }
 
-    void SceneScaleControl::OnRefresh(double now, bool hasFrame)
+    void SceneScaleControl::OnRefresh(double now, double refreshTime, bool hasFrame, double readyTime)
     {
-        WatchDisplay(now);
-        double frameTime = std::max(_frameTime, _displayTime);
+        WatchDisplay(refreshTime);
+        _clockOffset = std::min(now - refreshTime, _clockOffset + CLOCK_OFFSET_DRIFT);
         if (!hasFrame)
-        {
-            _wasWaitedFor |= (now - _lastShown > frameTime * 0.9);
             return;
-        }
 
         bool hasScene = _hasScene;
         _hasScene = false;
 
-        double interval = (_lastShown > 0.0) ? (now - _lastShown) : PAUSE;
-        _lastShown = now;
+        double interval = (_lastShown > 0.0) ? (refreshTime - _lastShown) : PAUSE;
+        double lastShown = _lastShown;
+        double lastRun = _lastRun;
+        _lastShown = refreshTime;
+        _lastRun = now;
 
         // Whether the chip was the one that held it up: it was still at work on the frame before for
-        // most of the time that one had. While a script holds up the page, nobody asks for the fences.
+        // most of the time that one had. Not where the engine had the frame ready after it was due: the chip
+        // then takes its time as well. It hands one over once the one before was run, so that the time
+        // since then is its own. While a script holds up the page, nobody asks for the fences.
+        double frameTime = std::max(_frameTime, _displayTime);
         double chipTime = std::max(GetPendingChipTime(now), _lastChipTime);
-        bool   wasHeldUp = (_wasWaitedFor || (_isPolling && now - _lastPoll > frameTime * 0.6));
-        _wasWaitedFor = false;
+        bool   isEngineLate = (readyTime > lastShown + frameTime + _clockOffset && readyTime - lastRun > frameTime * 0.5);
+        bool   isPageLate = (_isPolling && now - _lastPoll > frameTime * 0.6);
+        if (interval > frameTime * 1.5 && interval < PAUSE)
+            (isEngineLate ? LateByEngine : (isPageLate ? LateByPage : LateByChip))++;
 
         // The fence tells when the chip is done with this frame.
         if (_fixedScale == 0.0f && _smallestScale.load() < 1.0f && _fences.size() < 4)
@@ -217,7 +223,7 @@ namespace TEN::Renderer::Native::WebGL2
 
         auto frame = Frame{};
         frame.Interval = interval;
-        frame.IsChipBusy = (chipTime > frameTime * 0.6 && !wasHeldUp);
+        frame.IsChipBusy = (chipTime > frameTime * 0.6 && !isEngineLate && !isPageLate);
         frame.IsLate = (interval > frameTime * 1.5 && frame.IsChipBusy);
         _frames.push_back(frame);
         if (_frames.size() > FRAMES_MAX)

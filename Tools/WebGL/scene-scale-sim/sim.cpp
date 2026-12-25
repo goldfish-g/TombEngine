@@ -27,7 +27,7 @@ static void Run(const Case& c)
   Now = LastGpuEnd = 0; Timers.clear(); Changes = 0;
   SceneScaleControl control; control.SetSmallestScale(0.381f);
   std::mt19937 rng(1); std::uniform_real_distribution<double> U(0, 1);
-  std::deque<double> inChip; double ready = 0, drawn = 1, interval = 1000 / 60.0, lastShown = 0, clock = 1; int coming = 0; float target = 1; int late = 0, lateFrom = 0;
+  std::deque<double> inChip; double ready = 0, drawn = 1, interval = 1000 / 60.0, lastShown = 0, clock = 1; int coming = 0; float target = 1; int late = 0, lateFrom = 0; double recorded = 0;
   double refresh = 1000 / c.Refresh, sum = 0; int frames = 0; std::string row;
   std::vector<double> worst; double printed = 0;
   for (long tick = 1; tick * refresh < c.Seconds * 1000; tick++) {
@@ -35,10 +35,11 @@ static void Run(const Case& c)
     bool held = U(rng) < c.Hiccups;
     if (t - printed >= 10000) { char b[40]; snprintf(b, 40, "%d@%.0f ", (int)std::lround(frames / (t - printed) * 1000), drawn * 100); row += b; frames = 0; printed = t; }
     while (!held && !Timers.empty() && Timers.begin()->first <= t) { auto it = Timers.begin(); Now = it->first; auto f = it->second; Timers.erase(it); f.first(f.second); }
-    Now = t + U(rng) * 0.6;
+    Now = t + U(rng) * 6; // The browser calls later, by more or less.
     if (held) Now += 20;
     while (!inChip.empty() && inChip.front() <= Now) inChip.pop_front();
     if (inChip.size() >= 2) continue; // The browser waits for the chip.
+    double wasReady = ready;
     bool has = Now >= ready && Now - lastShown >= 1000 / 60.0 - refresh / 2;
     if (has) {
       // The frame after next is the first of a new size.
@@ -52,9 +53,11 @@ static void Run(const Case& c)
       clock = clock * 0.97 + std::min(wanted, 3.0) * 0.03;
       double took = cost * std::max(1.0, std::min(clock, wanted)) * (0.95 + 0.1 * U(rng));
       LastGpuEnd = std::max(LastGpuEnd, Now + 2) + took; inChip.push_back(LastGpuEnd);
-      ready = Now + c.Engine * (0.9 + 0.2 * U(rng)); frames++;
+      // The engine records the frame after this one meanwhile, and hands it over once this one is run.
+      ready = std::max(Now + 1, recorded);
+      recorded = ready + c.Engine * (0.8 + 0.4 * U(rng)) * (U(rng) < 0.05 ? 1.8 : 1.0); frames++;
     }
-    control.OnRefresh(Now, has);
+    control.OnRefresh(Now, t, has, wasReady);
   }
   printf("  every 10 s, fps@size: %s\n  changes: %d, late frames: %d, %d of them after 10 s\n", row.c_str(), Changes, late, lateFrom);
 }
@@ -79,6 +82,7 @@ int main(int argc, char** argv)
   Run({ "Half the clocks, then recovering", 6, 14, 8, cools });
   Run({ "Held up by the engine (28 ms), chip idle", 3, 8, 28, one });
   Run({ "Held up by the engine (22 ms), chip lazy", 3, 8, 22, one, 60, true, 1200 });
+  Run({ "Held up by the chip, the engine hardly faster", 5, 16, 13, one });
   Run({ "Too many draws: no size helps", 24, 6, 8, one, 60, true, 1200 });
   Run({ "120 Hz display, 27 ms", 6, 21, 8, one, 120 });
   Run({ "120 Hz display, room to spare", 3, 9, 6, one, 120 });

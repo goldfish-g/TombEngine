@@ -55,10 +55,11 @@ namespace TEN::Renderer::Native::WebGL2
 
         // The frames shown.
         std::deque<Frame> _frames		  = {}; // Since the scene's size changed or drawing paused.
-        double			  _lastShown	  = 0.0;
+        double			  _lastShown	  = 0.0;	 // By the display's time,
+        double			  _lastRun		  = 0.0;	 // and when it was run.
+        double			  _clockOffset	  = 1e300; // From the display's time to ours: the least there was.
         double			  _settledAt	  = 0.0; // Frames count from then on.
         double			  _steadyTime	  = 0.0; // Milliseconds of frames, less some for each late one.
-        bool			  _wasWaitedFor	  = false; // The next one wasn't there when it was due: the engine is late.
         bool			  _hasScene		  = false; // The frame that runs draws the scene.
         float			  _drawnScale	  = 1.0f;
 
@@ -92,13 +93,16 @@ namespace TEN::Renderer::Native::WebGL2
         void Reset(double now, double settleTime);
         void Evaluate(double now);
         void ForgetTries();
-        void WatchDisplay(double now);
+        void WatchDisplay(double refreshTime);
         void PollFences();
         double GetPendingChipTime(double now) const;
 
     public:
         // Counted for the page (TENWebGetFrameStat).
         int ChangeCount = 0;
+        int LateByChip	 = 0; // Frames that came late, by what they waited for.
+        int LateByEngine = 0;
+        int LateByPage	 = 0;
 
         SceneScaleControl();
 
@@ -122,8 +126,10 @@ namespace TEN::Renderer::Native::WebGL2
         // Called by the commands of a frame that draws the scene.
         void OnSceneDrawn(float scale);
 
-        // Once per refresh of the display, after the frame was run, if there was one.
-        void OnRefresh(double now, bool hasFrame);
+        // Once per refresh of the display, after the frame was run, if there was one, and when the
+        // engine had it ready. refreshTime: the display's own time for it. The browser may call later,
+        // by more or less each time, so that a refresh left out wouldn't show.
+        void OnRefresh(double now, double refreshTime, bool hasFrame, double readyTime);
 
         // The page draws frames in its own time.
         void Pause();

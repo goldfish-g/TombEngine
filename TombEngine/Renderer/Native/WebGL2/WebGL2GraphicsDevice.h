@@ -31,6 +31,9 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto FRAME_STAT_SCENE_CHANGES = 23;
     constexpr auto FRAME_STAT_HELD_SCALE	= 24;
 
+    // Frames that came late: for the graphics chip, and next for the engine and for the page.
+    constexpr auto FRAME_STAT_LATE_FRAMES = 25;
+
     // The graphics device of the browser build, on WebGL 2.
     //
     // WebGL can only be used from the browser's main thread, while the engine draws
@@ -55,6 +58,9 @@ namespace TEN::Renderer::Native::WebGL2
         AdapterInfo			_adapterInfo		 = {};
 
         std::mutex	   _shaderMutex	  = {};
+
+        // By stage, file and entry point: the last one loaded.
+        std::unordered_map<std::string, const ShaderStageInfo*> _loadedStages = {};
         int			   _screenWidth	  = 0;
         int			   _screenHeight  = 0;
         int			   _refreshRate	  = 60;
@@ -81,6 +87,7 @@ namespace TEN::Renderer::Native::WebGL2
 
         // Main thread: chooses the size the 3D scene is drawn at.
         SceneScaleControl& GetSceneScaleControl() { return _sceneScale; }
+        double			   GetFrameReadyTime() const { return _queue.GetFrameReadyTime(); }
 
         // Frames shown so far, for the page's frame rate display.
         unsigned int GetPresentedFrameCount();

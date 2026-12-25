@@ -147,6 +147,8 @@ namespace TEN::Renderer::Native::WebGL2
         CommandList				_lists[2]	= {};
         CommandList*			_recording	= &_lists[0];
         CommandList*			_pending	= nullptr;
+        double					_pendingSince	= 0.0; // When the last frame was handed over,
+        double					_frameReadyTime = 0.0; // and the one that was run.
         CommandList*			_free		= &_lists[1];
         bool					_shutdown	= false;
         unsigned int			_frameCount = 0;
@@ -214,6 +216,9 @@ namespace TEN::Renderer::Native::WebGL2
         double GetExecuteMilliseconds() const { return _executeMilliseconds; }
         unsigned long long GetExecutedCommands() const { return _executedCommands; }
         double GetWaitMilliseconds() const { return _waitMicroseconds.load() / 1000.0; }
+
+        // Main thread: when the engine had the frame run last ready.
+        double GetFrameReadyTime() const { return _frameReadyTime; }
     };
 }
 
