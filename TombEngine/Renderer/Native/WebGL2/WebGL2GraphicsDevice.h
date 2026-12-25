@@ -19,6 +19,9 @@ namespace TEN::Renderer::Native::WebGL2
     // Texture data recorded before it goes to the main thread without waiting for a frame.
     constexpr size_t UPLOAD_HANDOVER_BYTES = 64 << 20;
 
+    // The frame statistic (see GetFrameStat) that is the game logic's time, after the executor's counts.
+    constexpr auto FRAME_STAT_CONTROL_TIME = 20;
+
     // The graphics device of the browser build, on WebGL 2.
     //
     // WebGL can only be used from the browser's main thread, while the engine draws
@@ -61,8 +64,8 @@ namespace TEN::Renderer::Native::WebGL2
 
         static WebGL2GraphicsDevice* GetInstance() { return _instance; }
 
-        // Browser main thread: plays back the frame presented last, if any.
-        void ExecuteFrame();
+        // Browser main thread: plays back the frame presented last, if any. Returns whether it did.
+        bool ExecuteFrame();
 
         // Frames shown so far, for the page's frame rate display.
         unsigned int GetPresentedFrameCount();

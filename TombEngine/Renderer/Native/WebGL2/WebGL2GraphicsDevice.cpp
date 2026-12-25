@@ -259,15 +259,18 @@ namespace TEN::Renderer::Native::WebGL2
             _instance = nullptr;
     }
 
-    void WebGL2GraphicsDevice::ExecuteFrame()
+    bool WebGL2GraphicsDevice::ExecuteFrame()
     {
-        _queue.ExecutePendingFrame();
+        return _queue.ExecutePendingFrame();
     }
+
+    // Set while the page draws the frames itself (see TENWebHoldFrames).
+    static bool AreFramesHeld = false;
 
     void ExecuteBrowserFrame()
     {
         auto* device = WebGL2GraphicsDevice::GetInstance();
-        if (device != nullptr)
+        if (device != nullptr && !AreFramesHeld)
             device->ExecuteFrame();
     }
 
@@ -288,6 +291,9 @@ namespace TEN::Renderer::Native::WebGL2
 
         case 2:
             return _queue.GetWaitMilliseconds();
+
+        case FRAME_STAT_CONTROL_TIME:
+            return ControlPhaseTotalTime;
 
         default:
             // The executor's counts (ExecutorCount) follow.
@@ -1185,7 +1191,6 @@ namespace TEN::Renderer::Native::WebGL2
         auto surface = CreateRenderSurface2D(width, height, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::Depth32);
         _backBuffer = GetNative(surface->GetRenderTarget());
 
-        Record([width, height]() { emscripten_set_canvas_element_size("#canvas", width, height); });
         return surface;
     }
 
@@ -1252,26 +1257,9 @@ namespace TEN::Renderer::Native::WebGL2
             Record([this, vertex, pixel]() { _shaders.PrepareProgram(vertex, pixel); });
         }
 
-        // SMAA gets the screen size as "float4(1.0 / W, 1.0 / H, W, H)".
-        auto metrics = request.Macros.find("SMAA_RT_METRICS");
-        if (metrics != request.Macros.end())
-        {
-            auto numbers = std::vector<float>{};
-            auto pattern = std::regex("[0-9]+(\\.[0-9]+)?");
-            for (auto it = std::sregex_iterator(metrics->second.begin(), metrics->second.end(), pattern); it != std::sregex_iterator(); ++it)
-                numbers.push_back(std::stof(it->str()));
-
-            if (numbers.size() >= 2)
-            {
-                float width = numbers[numbers.size() - 2];
-                float height = numbers[numbers.size() - 1];
-                shader->HasSmaaMetrics = true;
-                shader->SmaaMetrics[0] = 1.0f / width;
-                shader->SmaaMetrics[1] = 1.0f / height;
-                shader->SmaaMetrics[2] = width;
-                shader->SmaaMetrics[3] = height;
-            }
-        }
+        // SMAA is compiled for a screen size on Windows. Here it is told the size when bound, which
+        // may change while the game runs (see BindShader).
+        shader->HasSmaaMetrics = (request.Macros.find("SMAA_RT_METRICS") != request.Macros.end());
 
         return shader;
     }
@@ -1298,7 +1286,7 @@ namespace TEN::Renderer::Native::WebGL2
             return;
         }
 
-        auto metrics = std::array<float, 4>{ webShader->SmaaMetrics[0], webShader->SmaaMetrics[1], webShader->SmaaMetrics[2], webShader->SmaaMetrics[3] };
+        auto metrics = std::array<float, 4>{ 1.0f / _screenWidth, 1.0f / _screenHeight, (float)_screenWidth, (float)_screenHeight };
         bool hasMetrics = webShader->HasSmaaMetrics;
 
         if (shaderStage == ShaderStage::VertexShader && (webShader->VertexStage != nullptr || forceNull))
@@ -1402,11 +1390,36 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned int TENWebGetFrameCount()
 // Where frames take their time, totals since the start, for a page to report: 0 the main
 // thread's milliseconds running frames, 1 the commands it ran, 2 the milliseconds the engine
 // waited for it to finish a frame before handing over the next; from 3, the executor's
-// counts of WebGL work in the order of ExecutorCount.
+// counts of WebGL work in the order of ExecutorCount; 20 the milliseconds of game logic.
 extern "C" EMSCRIPTEN_KEEPALIVE double TENWebGetFrameStat(int stat)
 {
     auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
     return (device != nullptr) ? device->GetFrameStat(stat) : 0.0;
+}
+
+// For a page that measures how fast the engine can draw: while it holds the frames, the
+// display's refresh draws none, and the page draws each with TENWebDrawFrame, which returns
+// whether there was one. The engine records the next as soon as one is drawn, so it goes as
+// fast as the page draws.
+extern "C" EMSCRIPTEN_KEEPALIVE void TENWebHoldFrames(int hold)
+{
+    TEN::Renderer::Native::WebGL2::AreFramesHeld = (hold != 0);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int TENWebDrawFrame()
+{
+    auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
+    return (device != nullptr && device->ExecuteFrame()) ? 1 : 0;
+}
+
+// Also to measure: 0 ambient occlusion on or off, 1 the antialiasing (AntialiasingMode), as the
+// display settings set them but for this run only.
+extern "C" EMSCRIPTEN_KEEPALIVE void TENWebSetGraphicsOption(int option, int value)
+{
+    if (option == 0)
+        g_Configuration.EnableAmbientOcclusion = (value != 0);
+    else if (option == 1)
+        g_Configuration.AntialiasingMode = (AntialiasingMode)value;
 }
 
 #endif

@@ -363,6 +363,8 @@ namespace TEN::Video
 
     void VideoHandler::RenderExclusive()
     {
+        // The game loop, which follows the page's size otherwise, doesn't draw meanwhile.
+        ApplyPendingWindowResize();
         g_Renderer.RenderFullScreenTexture(_videoTexture.get(), (float)_size.x / (float)_size.y);
     }
 

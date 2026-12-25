@@ -4,6 +4,7 @@
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
 #include <emscripten/em_asm.h>
+#include <emscripten/html5.h>
 
 #include "Specific/trutils.h"
 
@@ -1318,6 +1319,13 @@ void main()
     {
         if (backBuffer == nullptr)
             return;
+
+        // The canvas holds the picture pixel for pixel. SDL sizes the canvas too, when the page
+        // changes, and setting a size clears it, so it is only set where it differs.
+        int canvasWidth = 0, canvasHeight = 0;
+        emscripten_get_canvas_element_size("#canvas", &canvasWidth, &canvasHeight);
+        if (canvasWidth != backBuffer->Width || canvasHeight != backBuffer->Height)
+            emscripten_set_canvas_element_size("#canvas", backBuffer->Width, backBuffer->Height);
 
         int zero[1] = { 0 };
         NativeTexture* sources[1] = { backBuffer };

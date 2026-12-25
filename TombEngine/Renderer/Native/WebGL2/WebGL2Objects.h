@@ -279,7 +279,6 @@ namespace TEN::Renderer::Native::WebGL2
         const ShaderStageInfo* VertexStage	   = nullptr;
         const ShaderStageInfo* PixelStage	   = nullptr;
         bool				   HasSmaaMetrics  = false;
-        float				   SmaaMetrics[4]  = {};
     };
 
     class WebGL2GpuReadbackBuffer : public IGpuReadbackBuffer

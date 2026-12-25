@@ -291,3 +291,39 @@ Module['preRun'].push(function () {
       (Module['canvas'].parentElement || document.body).append(form);
   }, 200);
 });
+
+// The size the engine draws at (see Specific/Platform/Web/CanvasWeb.h): the canvas's on the
+// screen, in the screen's own pixels, so that the picture shows one to one. A page measures in
+// CSS pixels, of which a phone has two to three times fewer each way, and the browser's zoom
+// changes how many. Only the browser knows exactly how many pixels an element got, as it fits
+// it to whole ones; for browsers that don't tell, it is worked out.
+// With Module.tenWebRenderScale the engine draws at that many times the size, to compare.
+Module['preRun'].push(function () {
+  var canvas = Module['canvas'];
+  var shown = null;
+  try {
+    new ResizeObserver(function (entries) {
+      var size = entries[entries.length - 1].devicePixelContentBoxSize[0];
+      shown = [size.inlineSize, size.blockSize];
+    }).observe(canvas, { box: 'device-pixel-content-box' });
+  } catch (error) {
+    // Not in this browser.
+  }
+
+  // Writes the width and the height at the address.
+  Module['tenWebGetCanvasSize'] = function (address) {
+    var box = canvas.getBoundingClientRect();
+    var ratio = window.devicePixelRatio;
+    var size = [Math.round(box.right * ratio) - Math.round(box.left * ratio),
+      Math.round(box.bottom * ratio) - Math.round(box.top * ratio)];
+
+    // A browser that shows the page as another device would (developer tools) counts its own
+    // pixels, not that device's, so what it says only settles the rounding.
+    if (shown && Math.abs(shown[0] - size[0]) <= 2 && Math.abs(shown[1] - size[1]) <= 2)
+      size = shown;
+
+    var scale = Module['tenWebRenderScale'] || 1;
+    HEAP32[address >> 2] = Math.round(size[0] * scale);
+    HEAP32[(address >> 2) + 1] = Math.round(size[1] * scale);
+  };
+});
