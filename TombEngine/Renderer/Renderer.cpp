@@ -386,9 +386,9 @@ namespace TEN::Renderer
 	{
 		RendererRectangle s;
 		s.Left = 0;
-		s.Right = _graphicsDevice->GetScreenWidth();
+		s.Right = _drawSize.x;
 		s.Top = 0;
-		s.Bottom = _graphicsDevice->GetScreenHeight();
+		s.Bottom = _drawSize.y;
 
 		_graphicsDevice->SetScissor(s);
 	}

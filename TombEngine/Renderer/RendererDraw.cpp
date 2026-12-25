@@ -2183,6 +2183,20 @@ namespace TEN::Renderer
 
 		ResetDebugVariables();
 
+		// A scene of fewer pixels than the screen has: what follows draws as if the screen had its size,
+		// up to the final pass.
+		auto* sceneSurfaces	   = SelectSceneSurfaces();
+		auto  screenViewport   = view.Viewport;
+		auto  screenViewSize   = view.Camera.ViewSize;
+		if (sceneSurfaces != nullptr)
+		{
+			ExchangeSceneSurfaces(*sceneSurfaces);
+			view.Viewport.Width		= _drawSize.x;
+			view.Viewport.Height	= _drawSize.y;
+			view.Camera.ViewSize	= _drawSize.ToVector2();
+			view.Camera.InvViewSize = Vector2(1.0f / _drawSize.x, 1.0f / _drawSize.y);
+		}
+
 		// Sampler slots keep their states for the whole frame; the point filter override is
 		// decided once here.
 		_graphicsDevice->BindSamplers(g_GameFlow->IsPointFilterEnabled());
@@ -2467,6 +2481,14 @@ namespace TEN::Renderer
 		// Now we can apply the color grade, lens flare, cinematic bars and post process effects
 		// RT -> PPRT0, [PPRT0 -> PPRT1], PPRT1 -> PPRT0, PPRT0 -> RT
 		DrawPostprocess(renderTarget, view, renderMode);
+
+		if (sceneSurfaces != nullptr)
+		{
+			ExchangeSceneSurfaces(*sceneSurfaces);
+			view.Viewport			= screenViewport;
+			view.Camera.ViewSize	= screenViewSize;
+			view.Camera.InvViewSize = Vector2(1.0f / screenViewSize.x, 1.0f / screenViewSize.y);
+		}
 
 		// Draw text and 2D HUD
 		ClearDrawPhaseDisplaySprites();
@@ -4002,8 +4024,10 @@ namespace TEN::Renderer
 
 		_graphicsDevice->BindRenderTarget(_SSAORenderTarget->GetRenderTarget(), nullptr);
 
-        // Both passes cover every pixel at full resolution.
-		RendererViewport viewport = { 0, 0, _graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight(), 0.0f, 1.0f };
+		// At a resolution of its own (see CreateNextSceneSurface).
+		int width  = _SSAORenderTarget->GetRenderTarget()->GetWidth();
+		int height = _SSAORenderTarget->GetRenderTarget()->GetHeight();
+		RendererViewport viewport = { 0, 0, width, height, 0.0f, 1.0f };
 		_graphicsDevice->SetViewport(viewport);
 		_graphicsDevice->SetScissor(viewport);
 	
@@ -4016,8 +4040,8 @@ namespace TEN::Renderer
 		BindRenderTargetAsTexture(static_cast<TextureRegister>(1), _normalsAndMaterialIndexRenderTarget->GetRenderTarget(), SamplerStateRegister::PointWrap);
 		BindTexture(static_cast<TextureRegister>(2), _SSAONoiseTexture.get(), SamplerStateRegister::PointWrap);
 
-		_stPostProcessBuffer.ViewportSize = Vector2i(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
-		_stPostProcessBuffer.TexelSize = Vector2(1.0f / _graphicsDevice->GetScreenWidth(), 1.0f /  _graphicsDevice->GetScreenHeight());
+		_stPostProcessBuffer.ViewportSize = Vector2i(width, height);
+		_stPostProcessBuffer.TexelSize = Vector2(1.0f / width, 1.0f / height);
 		memcpy(_stPostProcessBuffer.SSAOKernel, _SSAOKernel.data(), 16 * _SSAOKernel.size());
 		UpdateConstantBuffer(&_stPostProcessBuffer, _cbPostProcessBuffer.get());
 

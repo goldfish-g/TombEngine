@@ -992,6 +992,9 @@ void main()
                     sampler = _pointSamplers[unit.SamplerRegister] ? _pointSamplers[unit.SamplerRegister] : _pointClampSampler;
             }
 
+            if (texture != nullptr && texture->IsAlwaysFiltered)
+                sampler = _linearClampSampler;
+
             BindTextureUnit(unit.Unit, unit.Target, id, sampler);
         }
     }

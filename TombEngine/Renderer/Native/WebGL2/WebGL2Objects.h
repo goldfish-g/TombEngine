@@ -43,6 +43,7 @@ namespace TEN::Renderer::Native::WebGL2
         int	   Levels		  = 1;
         bool   IsFloat32	  = false;
         bool   OwnsTexture	  = true;
+        bool   IsAlwaysFiltered = false; // Also where a shader uses the point sampler.
 
         // Bumped whenever the texture is drawn to or cleared.
         unsigned int Generation = 0;

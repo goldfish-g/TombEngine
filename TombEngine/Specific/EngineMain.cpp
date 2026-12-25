@@ -340,7 +340,7 @@ static void BrowserMainLoop(void* argument)
 	}
 
 	// Frames are drawn until the game thread has ended, as it may be waiting for one.
-	TEN::Renderer::Native::WebGL2::ExecuteBrowserFrame();
+	TEN::Renderer::Native::WebGL2::ExecuteBrowserFrame(TEN::Platform::GetCssPixelScale());
 
 	if (!ThreadEnded || DoTheGame)
 		return;

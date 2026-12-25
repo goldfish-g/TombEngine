@@ -158,6 +158,17 @@ namespace TEN::Renderer::Graphics
 		// what an earlier one drew, with other shaders. 0, 0: none. Not on Direct3D 11 here.
 		virtual void SetDepthBias(float units, float slope) {}
 
+		// The share of the screen's width and height to draw the 3D scene at, below 1 where the device
+		// draws fewer pixels to keep up with the display, and the smallest share it ever asks for.
+		// The renderer tells the one it draws a scene at.
+		virtual float GetSceneScale() { return 1.0f; }
+		virtual float GetSmallestSceneScale() { return 1.0f; }
+		virtual void SetDrawnSceneScale(float scale) {}
+
+		// Has a texture filtered also where shaders sample it with the point sampler, for one drawn at
+		// a lower resolution than what reads it. Not on Direct3D 11 here.
+		virtual void SetAlwaysFiltered(ITextureBase* texture) {}
+
 		virtual ~IGraphicsDevice() = default;
 	};
 }

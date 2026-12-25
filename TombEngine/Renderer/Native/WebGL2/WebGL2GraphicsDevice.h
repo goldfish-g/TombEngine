@@ -2,10 +2,12 @@
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
+#include "Math/Math.h"
 #include "Renderer/Graphics/IGraphicsDevice.h"
 #include "Renderer/Native/WebGL2/WebGL2CommandQueue.h"
 #include "Renderer/Native/WebGL2/WebGL2Executor.h"
 #include "Renderer/Native/WebGL2/WebGL2Objects.h"
+#include "Renderer/Native/WebGL2/WebGL2SceneScale.h"
 #include "Renderer/Native/WebGL2/WebGL2ShaderLibrary.h"
 #include "Renderer/Native/WebGL2/WebGL2TextureLoader.h"
 
@@ -22,6 +24,12 @@ namespace TEN::Renderer::Native::WebGL2
     // The frame statistic (see GetFrameStat) that is the game logic's time, after the executor's counts.
     constexpr auto FRAME_STAT_CONTROL_TIME = 20;
 
+    // After it: the share of the screen's width and height the 3D scene is drawn at, the milliseconds the
+    // graphics chip takes for a frame as far as a fence tells, and how often that share changed.
+    constexpr auto FRAME_STAT_SCENE_SCALE	= 21;
+    constexpr auto FRAME_STAT_CHIP_TIME		= 22;
+    constexpr auto FRAME_STAT_SCENE_CHANGES = 23;
+
     // The graphics device of the browser build, on WebGL 2.
     //
     // WebGL can only be used from the browser's main thread, while the engine draws
@@ -36,6 +44,7 @@ namespace TEN::Renderer::Native::WebGL2
         CommandQueue		_queue				 = {};
         Executor			_executor			 = {};
         ShaderLibrary		_shaders			 = {};
+        SceneScaleControl	_sceneScale			 = {};
         TextureCapabilities _textureCapabilities = {};
         bool				_floatRenderable	 = false;
         bool				_floatLinear		 = false;
@@ -51,6 +60,7 @@ namespace TEN::Renderer::Native::WebGL2
         int			   _maxBlockSize  = 16384;
         Viewport	   _viewportToolkit = {};
         NativeTexture* _backBuffer	  = nullptr;
+        TEN::Math::Vector2i _viewportSize	= TEN::Math::Vector2i::Zero; // Of the viewport recorded last.
         size_t		   _recordedUploadBytes = 0; // Texture data recorded since the last hand-over.
         bool		   _uploadsSingly		= false; // Constant buffers as before Executor::BeginList, for a page to compare.
 
@@ -67,6 +77,9 @@ namespace TEN::Renderer::Native::WebGL2
 
         // Browser main thread: plays back the frame presented last, if any. Returns whether it did.
         bool ExecuteFrame();
+
+        // Main thread: chooses the size the 3D scene is drawn at.
+        SceneScaleControl& GetSceneScaleControl() { return _sceneScale; }
 
         // Frames shown so far, for the page's frame rate display.
         unsigned int GetPresentedFrameCount();
@@ -198,10 +211,16 @@ namespace TEN::Renderer::Native::WebGL2
         int GetMaxConstantBufferSize() override;
         bool CopyDepthToColor(IDepthTarget* source, IRenderTarget2D* target) override;
         void SetDepthBias(float units, float slope) override;
+
+        float GetSceneScale() override;
+        float GetSmallestSceneScale() override;
+        void SetDrawnSceneScale(float scale) override;
+        void SetAlwaysFiltered(ITextureBase* texture) override;
     };
 
     // Called by the page's main loop (see Specific/EngineMain.cpp).
-    void ExecuteBrowserFrame();
+    // smallestSceneScale: see SceneScaleControl::SetSmallestScale().
+    void ExecuteBrowserFrame(float smallestSceneScale);
 }
 
 #endif
