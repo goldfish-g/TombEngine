@@ -1260,7 +1260,13 @@ void main()
         if (target == nullptr)
             return;
 
-        BindFramebuffer(GetFramebuffer(nullptr, nullptr, 0, target, layer));
+        // The depth buffer being drawn to is cleared through the framebuffer that draws to it. Chrome
+        // 151 on Vulkan loses a clear made through another framebuffer, and what is drawn next then
+        // fails the depth test. It also spares a change of framebuffer.
+        bool isDrawnTo = (target == _depthTarget && layer == _depthLayer);
+        BindFramebuffer(isDrawnTo ?
+            GetFramebuffer(_renderTargets, _renderTargetLayers, _renderTargetCount, _depthTarget, _depthLayer) :
+            GetFramebuffer(nullptr, nullptr, 0, target, layer));
 
         glDisable(GL_SCISSOR_TEST);
         glDepthMask(GL_TRUE);
