@@ -259,15 +259,18 @@ namespace TEN::Renderer::Native::WebGL2
             _instance = nullptr;
     }
 
-    void WebGL2GraphicsDevice::ExecuteFrame()
+    bool WebGL2GraphicsDevice::ExecuteFrame()
     {
-        _queue.ExecutePendingFrame();
+        return _queue.ExecutePendingFrame();
     }
+
+    // Set while the page draws the frames itself (see TENWebHoldFrames).
+    static bool AreFramesHeld = false;
 
     void ExecuteBrowserFrame()
     {
         auto* device = WebGL2GraphicsDevice::GetInstance();
-        if (device != nullptr)
+        if (device != nullptr && !AreFramesHeld)
             device->ExecuteFrame();
     }
 
@@ -288,6 +291,9 @@ namespace TEN::Renderer::Native::WebGL2
 
         case 2:
             return _queue.GetWaitMilliseconds();
+
+        case FRAME_STAT_CONTROL_TIME:
+            return ControlPhaseTotalTime;
 
         default:
             // The executor's counts (ExecutorCount) follow.
@@ -1384,11 +1390,36 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned int TENWebGetFrameCount()
 // Where frames take their time, totals since the start, for a page to report: 0 the main
 // thread's milliseconds running frames, 1 the commands it ran, 2 the milliseconds the engine
 // waited for it to finish a frame before handing over the next; from 3, the executor's
-// counts of WebGL work in the order of ExecutorCount.
+// counts of WebGL work in the order of ExecutorCount; 20 the milliseconds of game logic.
 extern "C" EMSCRIPTEN_KEEPALIVE double TENWebGetFrameStat(int stat)
 {
     auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
     return (device != nullptr) ? device->GetFrameStat(stat) : 0.0;
+}
+
+// For a page that measures how fast the engine can draw: while it holds the frames, the
+// display's refresh draws none, and the page draws each with TENWebDrawFrame, which returns
+// whether there was one. The engine records the next as soon as one is drawn, so it goes as
+// fast as the page draws.
+extern "C" EMSCRIPTEN_KEEPALIVE void TENWebHoldFrames(int hold)
+{
+    TEN::Renderer::Native::WebGL2::AreFramesHeld = (hold != 0);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int TENWebDrawFrame()
+{
+    auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
+    return (device != nullptr && device->ExecuteFrame()) ? 1 : 0;
+}
+
+// Also to measure: 0 ambient occlusion on or off, 1 the antialiasing (AntialiasingMode), as the
+// display settings set them but for this run only.
+extern "C" EMSCRIPTEN_KEEPALIVE void TENWebSetGraphicsOption(int option, int value)
+{
+    if (option == 0)
+        g_Configuration.EnableAmbientOcclusion = (value != 0);
+    else if (option == 1)
+        g_Configuration.AntialiasingMode = (AntialiasingMode)value;
 }
 
 #endif

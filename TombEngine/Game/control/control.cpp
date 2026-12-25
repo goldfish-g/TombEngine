@@ -131,6 +131,7 @@ std::vector<int> ActiveItems;
 std::vector<int> FreeItemSlots;
 
 int ControlPhaseTime;
+std::atomic<double> ControlPhaseTotalTime = 0.0;
 
 void DrawPhase(bool isTitle, float interpolationFactor)
 {
@@ -290,6 +291,7 @@ GameStatus GamePhase(bool insideMenu)
 
 	auto time2 = std::chrono::high_resolution_clock::now();
 	ControlPhaseTime = (std::chrono::duration_cast<std::chrono::nanoseconds>(time2 - time1)).count() / 1000000;
+	ControlPhaseTotalTime = ControlPhaseTotalTime + std::chrono::duration<double, std::milli>(time2 - time1).count();
 
 	return gameStatus;
 }

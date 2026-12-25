@@ -77,6 +77,7 @@ extern std::vector<int> ActiveItems;
 extern std::vector<int> FreeItemSlots;
 
 extern int ControlPhaseTime;
+extern std::atomic<double> ControlPhaseTotalTime; // Milliseconds, since the start.
 
 extern std::vector<short> OutsideRoomTable[OUTSIDE_SIZE][OUTSIDE_SIZE];
 

@@ -67,6 +67,11 @@ title level). The sources are read from `TombEngine.vcxproj`.
   device being turned, fullscreen and the browser's zoom, and the width and height in a
   player's settings don't matter. A page only has to size the canvas with CSS; its `width` and
   `height` belong to the engine.
+- **Measuring** - `TENWebGetFrameCount` and `TENWebGetFrameStat` tell a page where frames take
+  their time. With `TENWebHoldFrames` and `TENWebDrawFrame` the page draws the frames itself, to
+  see how many the device could draw beyond the display's rate, `Module.tenWebRenderScale` has
+  the engine draw at that many times the size, and `TENWebSetGraphicsOption` changes ambient
+  occlusion and antialiasing for the run. `ten-web/meter.js` in the super repo uses them.
 - **Main loop** - `Specific/EngineMain.cpp` runs the window's events and the frames
   from the page's loop instead of its own.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,
