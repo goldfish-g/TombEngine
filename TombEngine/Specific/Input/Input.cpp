@@ -13,6 +13,7 @@
 #include "Specific/clock.h"
 #include "Specific/EngineMain.h"
 #include "Specific/Input/TouchControls.h"
+#include "Specific/Platform/Web/TextEntryWeb.h"
 #include "Specific/trutils.h"
 
 using namespace TEN::Gui;
@@ -779,6 +780,10 @@ namespace TEN::Input
 			ReadMouse();
 			ReadGamepad();
 			ReadTouch();
+
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+			TEN::Platform::ReadTextEntry(KeyMap);
+#endif
 		}
 
 		DefaultConflict();
