@@ -61,6 +61,12 @@ title level). The sources are read from `TombEngine.vcxproj`.
   in MP4 or WebM; Chrome also plays Matroska (`.mkv`), other browsers don't. The
   converter of the super repo (`ten-convert`) makes every video H.264 in MP4, named
   `.mp4`, and a video a script names `Intro.mkv` is found as `Intro.mp4`.
+- **Resolution** - the picture has the screen's own pixels, one to one, which a phone has two
+  to three times as many of as the page's units say, each way. `Module.tenWebGetCanvasSize`
+  in `pre.js` tells the engine the canvas's size in them on every refresh, so it follows the
+  device being turned, fullscreen and the browser's zoom, and the width and height in a
+  player's settings don't matter. A page only has to size the canvas with CSS; its `width` and
+  `height` belong to the engine.
 - **Main loop** - `Specific/EngineMain.cpp` runs the window's events and the frames
   from the page's loop instead of its own.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,

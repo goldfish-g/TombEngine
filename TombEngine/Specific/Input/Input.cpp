@@ -855,6 +855,10 @@ namespace TEN::Input
 		SDL_GetMouseState(&absX, &absY);
 
 		auto screenRes = g_Renderer.GetScreenResolution();
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+		// The mouse moves over the window in CSS pixels, the engine draws in the screen's.
+		SDL_GetWindowSize(g_Platform->GetSDL3Window(), &screenRes.x, &screenRes.y);
+#endif
 		auto areaRes = Vector2((float)screenRes.x, (float)screenRes.y);
 		auto areaPos = Vector2(absX, absY);
 		return (DISPLAY_SPACE_RES * (areaPos / areaRes));

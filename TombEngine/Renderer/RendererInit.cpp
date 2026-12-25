@@ -450,8 +450,10 @@ namespace TEN::Renderer
 			SDL_SetWindowAlwaysOnTop(window, false);
 			SDL_SetWindowBordered(window, true);
 
+#ifndef SDL_PLATFORM_EMSCRIPTEN // The page sizes and places the canvas.
 			SDL_SetWindowSize(window, _graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
 			SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+#endif
 
 			SDL_RestoreWindow(window);
 			SDL_RaiseWindow(window);

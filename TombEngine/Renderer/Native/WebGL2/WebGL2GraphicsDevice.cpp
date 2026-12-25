@@ -1185,7 +1185,6 @@ namespace TEN::Renderer::Native::WebGL2
         auto surface = CreateRenderSurface2D(width, height, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::Depth32);
         _backBuffer = GetNative(surface->GetRenderTarget());
 
-        Record([width, height]() { emscripten_set_canvas_element_size("#canvas", width, height); });
         return surface;
     }
 
@@ -1252,26 +1251,9 @@ namespace TEN::Renderer::Native::WebGL2
             Record([this, vertex, pixel]() { _shaders.PrepareProgram(vertex, pixel); });
         }
 
-        // SMAA gets the screen size as "float4(1.0 / W, 1.0 / H, W, H)".
-        auto metrics = request.Macros.find("SMAA_RT_METRICS");
-        if (metrics != request.Macros.end())
-        {
-            auto numbers = std::vector<float>{};
-            auto pattern = std::regex("[0-9]+(\\.[0-9]+)?");
-            for (auto it = std::sregex_iterator(metrics->second.begin(), metrics->second.end(), pattern); it != std::sregex_iterator(); ++it)
-                numbers.push_back(std::stof(it->str()));
-
-            if (numbers.size() >= 2)
-            {
-                float width = numbers[numbers.size() - 2];
-                float height = numbers[numbers.size() - 1];
-                shader->HasSmaaMetrics = true;
-                shader->SmaaMetrics[0] = 1.0f / width;
-                shader->SmaaMetrics[1] = 1.0f / height;
-                shader->SmaaMetrics[2] = width;
-                shader->SmaaMetrics[3] = height;
-            }
-        }
+        // SMAA is compiled for a screen size on Windows. Here it is told the size when bound, which
+        // may change while the game runs (see BindShader).
+        shader->HasSmaaMetrics = (request.Macros.find("SMAA_RT_METRICS") != request.Macros.end());
 
         return shader;
     }
@@ -1298,7 +1280,7 @@ namespace TEN::Renderer::Native::WebGL2
             return;
         }
 
-        auto metrics = std::array<float, 4>{ webShader->SmaaMetrics[0], webShader->SmaaMetrics[1], webShader->SmaaMetrics[2], webShader->SmaaMetrics[3] };
+        auto metrics = std::array<float, 4>{ 1.0f / _screenWidth, 1.0f / _screenHeight, (float)_screenWidth, (float)_screenHeight };
         bool hasMetrics = webShader->HasSmaaMetrics;
 
         if (shaderStage == ShaderStage::VertexShader && (webShader->VertexStage != nullptr || forceNull))
