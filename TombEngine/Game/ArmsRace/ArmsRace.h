@@ -57,6 +57,8 @@ namespace TEN::ArmsRace
 	void  EmptyHands(ItemInfo& laraItem);
 	int	  GetAmmoPickupCount(GAME_OBJECT_ID objectID, int count);
 	void  HandleWeaponPickup(LaraInfo& player, LaraWeaponType weaponType, GAME_OBJECT_ID ammoID, bool isNew);
+	bool  IsAimingWithLasersight(const ItemInfo& laraItem);
+	void  PushOntoSlope(ItemInfo& laraItem);
 	bool  TryLadderToMonkeySwing(ItemInfo& item);
 	bool  TryMonkeySwingToLadder(ItemInfo& item, CollisionInfo& coll);
 
@@ -73,6 +75,7 @@ namespace TEN::ArmsRace
 	int	 GetTargetHeightOffset(const ItemInfo& item);
 	void HandleWeaponHit(LaraWeaponType weaponType, ItemInfo& target);
 	bool IgniteFires(ItemInfo& projectile, const Vector3i& prevPos, bool hasHit);
+	bool IsNode(const ItemInfo& item);
 	bool IsNodeInTheWay(const ItemInfo& item);
 	bool IsIgnoredByProjectile(const ItemInfo& projectile, const ItemInfo& item);
 
@@ -82,6 +85,15 @@ namespace TEN::ArmsRace
 	bool IsPlatformSwitch(const ItemInfo& item);
 	bool TriggerPlatformSwitch(ItemInfo& item);
 	void SetNodeDrawn(int itemNumber);
+
+	// Look
+
+	void InitializeLevel();
+	bool IsItemHidden(const ItemInfo& item);
+	bool IsStaticHidden(int slot);
+	bool IsRoomHidden(int cameraRoomNumber, int roomNumber);
+	const std::vector<int>& GetExtraRooms(int cameraRoomNumber);
+	bool IsWaterDrawn(int roomFlags);
 
 	// Enemies
 

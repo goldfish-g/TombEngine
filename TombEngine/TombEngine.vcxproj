@@ -1132,6 +1132,7 @@ if not exist "%ScriptsDir%\Strings.lua" xcopy /Y "$(SolutionDir)Scripts\Strings.
     <ClCompile Include="Game\Lara\lara_crawl.cpp" />
     <ClCompile Include="Game\ArmsRace\ArmsRace.cpp" />
     <ClCompile Include="Game\ArmsRace\Enemies.cpp" />
+    <ClCompile Include="Game\ArmsRace\Look.cpp" />
     <ClCompile Include="Game\ArmsRace\Objects.cpp" />
     <ClCompile Include="Game\ArmsRace\Player.cpp" />
     <ClCompile Include="Game\ArmsRace\Script.cpp" />

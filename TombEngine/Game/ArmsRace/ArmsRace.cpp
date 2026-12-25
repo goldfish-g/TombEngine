@@ -332,10 +332,15 @@ namespace TEN::ArmsRace
 		return isFound;
 	}
 
+	bool IsNode(const ItemInfo& item)
+	{
+		return (Enabled && item.ObjectNumber == ID_LARA_DOUBLE);
+	}
+
 	// Nodes are invisible, so they must not stop a shot meant for something else.
 	bool IsNodeInTheWay(const ItemInfo& item)
 	{
-		if (!Enabled || item.ObjectNumber != ID_LARA_DOUBLE)
+		if (!IsNode(item))
 			return false;
 
 		const auto& player = GetLaraInfo(*LaraItem);

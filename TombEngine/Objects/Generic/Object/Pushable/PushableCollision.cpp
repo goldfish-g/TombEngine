@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Objects/Generic/Object/Pushable/PushableCollision.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_item.h"
 #include "Game/collision/floordata.h"
 #include "Game/collision/Point.h"
@@ -136,7 +137,7 @@ namespace TEN::Entities::Generic
 		{
 			const auto& object = Objects[itemPtr->ObjectNumber];
 
-			if (object.isPickup)
+			if (object.isPickup || ArmsRace::IsNode(*itemPtr))
 				continue;
 
 			if (!itemPtr->IsBridge())
@@ -210,7 +211,7 @@ namespace TEN::Entities::Generic
 			if (itemPtr->Index == pushableItem.Index)
 				continue;
 
-			if (object.isPickup)
+			if (object.isPickup || ArmsRace::IsNode(*itemPtr))
 				continue;
 
 			if (!itemPtr->IsBridge())

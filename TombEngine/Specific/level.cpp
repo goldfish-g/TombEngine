@@ -8,6 +8,7 @@
 #include <lz4.h>
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/control/box.h"
 #include "Game/control/control.h"
 #include "Game/control/volume.h"
@@ -1678,6 +1679,7 @@ bool LoadLevel(const std::string& path, bool partial)
 		GetCarriedItems();
 		GetAIPickups();
 		g_GameScriptEntities->AssignPlayer();
+		ArmsRace::InitializeLevel();
 		UpdateProgress(90, partial);
 
 		if (!partial)
