@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Game/Lara/lara_monkey.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/floordata.h"
 #include "Game/collision/collide_room.h"
@@ -82,6 +83,10 @@ void lara_as_monkey_idle(ItemInfo* item, CollisionInfo* coll)
 		if (IsHeld(In::Forward) && CanMonkeySwingForward(*item, *coll))
 		{
 			item->Animation.TargetState = LS_MONKEY_FORWARD;
+			return;
+		}
+		else if (IsHeld(In::Forward) && ArmsRace::TryMonkeySwingToLadder(*item, *coll))
+		{
 			return;
 		}
 		else if (IsHeld(In::Back) && CanMonkeySwingBackward(*item, *coll))

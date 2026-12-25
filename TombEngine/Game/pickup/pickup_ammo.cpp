@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Game/pickup/pickup_ammo.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/Lara/lara_struct.h"
 #include "Game/pickup/pickuputil.h"
 #include "Objects/objectslist.h"
@@ -36,7 +37,7 @@ static std::array<AmmoPickupInfo, 14> Ammo
 void InitializeAmmo(const Settings& settings)
 {
 	for (auto& entry : Ammo)
-		entry.Amount = settings.Weapons[(int)entry.LaraWeaponType - 1].PickupCount;
+		entry.Amount = ArmsRace::GetAmmoPickupCount(entry.ObjectID, settings.Weapons[(int)entry.LaraWeaponType - 1].PickupCount);
 }
 
 bool TryModifyingAmmo(LaraInfo& lara, GAME_OBJECT_ID objectID, std::optional<int> amount, ModificationType modType)

@@ -2,6 +2,7 @@
 #include "Game/Lara/lara_objects.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/control/control.h"
@@ -272,7 +273,7 @@ void lara_as_horizontal_bar_leap(ItemInfo* item, CollisionInfo* coll)
 	if (item->Animation.FrameNumber == 0)
 	{
 		int distance = 0;
-		if (item->Pose.Orientation.y == barItem.Pose.Orientation.y)
+		if (item->Pose.Orientation.y == barItem.Pose.Orientation.y || ArmsRace::Enabled)
 			distance = (barItem.TriggerFlags / 100) - 2;
 		else
 			distance = (barItem.TriggerFlags % 100) - 2;
