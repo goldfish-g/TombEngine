@@ -67,11 +67,26 @@ title level). The sources are read from `TombEngine.vcxproj`.
   device being turned, fullscreen and the browser's zoom, and the width and height in a
   player's settings don't matter. A page only has to size the canvas with CSS; its `width` and
   `height` belong to the engine.
+- **3D scene's resolution** - where the graphics chip can't keep up with the display, the scene
+  is drawn with fewer pixels and scaled up, while texts, menus, bars and all else in 2D keep the
+  screen's (`WebGL2SceneScale.h` decides, `Renderer::SelectSceneSurfaces` provides the surfaces).
+  It never has fewer than one pixel for each of the page's units. Where that is all the screen
+  has, as on most desktops, nothing changes. `Tools/WebGL/scene-scale-sim` plays the decisions
+  against a simulated display and chip. Ambient occlusion has half the scene's width and
+  height, down to the same limit.
+- **Constants** - what the draws of a frame are given goes to the graphics chip in one upload,
+  and each draw is bound to its part (`Executor::BeginList`). Rewriting one buffer for each draw
+  makes a phone's driver keep a copy of it for each, and with some thousand draws a frame the
+  browser runs out of memory and takes the graphics away.
+- **Lost graphics** - then nothing the engine made for the chip is left, and it draws no more.
+  The page gets `webglcontextlost` on the canvas and has to start the engine anew, as
+  `ten-web/play.html` in the super repo does from the newest save.
 - **Measuring** - `TENWebGetFrameCount` and `TENWebGetFrameStat` tell a page where frames take
   their time. With `TENWebHoldFrames` and `TENWebDrawFrame` the page draws the frames itself, to
   see how many the device could draw beyond the display's rate, `Module.tenWebRenderScale` has
   the engine draw at that many times the size, and `TENWebSetGraphicsOption` changes ambient
-  occlusion and antialiasing for the run. `ten-web/meter.js` in the super repo uses them.
+  occlusion, antialiasing and the 3D scene's resolution for the run. `Module.tenWebSceneScale`
+  fixes the latter from the start, in percent. `ten-web/meter.js` in the super repo uses them.
 - **Main loop** - `Specific/EngineMain.cpp` runs the window's events and the frames
   from the page's loop instead of its own.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,

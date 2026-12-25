@@ -48,9 +48,33 @@ namespace TEN::Renderer::Native::WebGL2
         return _chunks.back().Data.get();
     }
 
-    void CommandList::ExecuteAndClear(void (*flush)(void*), void* flushContext)
+    int CommandList::AddUniforms(RecordedUniforms& last, const unsigned char* data, int unread, int size)
+    {
+        if (last.List == _serial && last.Unread <= unread && last.Size >= size &&
+            memcmp(_uniforms.data() + last.Offset + unread, data + unread, size - unread) == 0)
+        {
+            return NO_VALUE;
+        }
+
+        // As far back as the end of what is there allows.
+        int offset = (std::max(0, _uniformsUsed - unread) + UNIFORM_ALIGNMENT - 1) & ~(UNIFORM_ALIGNMENT - 1);
+        int end = offset + size;
+        if ((int)_uniforms.size() < end)
+            _uniforms.resize(std::max(end, (int)_uniforms.size() * 2));
+
+        memcpy(_uniforms.data() + offset + unread, data + unread, size - unread);
+        _uniformsUsed = end;
+
+        last = RecordedUniforms{ _serial, offset, unread, size };
+        return offset;
+    }
+
+    void CommandList::ExecuteAndClear(const CommandListHooks& hooks)
     {
         int headerSize = AlignUp((int)sizeof(Header));
+
+        if (hooks.Begin != nullptr)
+            hooks.Begin(hooks.Context, _uniforms.data(), _uniformsUsed);
 
         for (auto& chunk : _chunks)
         {
@@ -60,8 +84,8 @@ namespace TEN::Renderer::Native::WebGL2
                 auto* header = (Header*)(chunk.Data.get() + offset);
                 auto* command = chunk.Data.get() + offset + headerSize;
 
-                if (!header->KeepsPendingWork && flush != nullptr)
-                    flush(flushContext);
+                if (!header->KeepsPendingWork && hooks.Flush != nullptr)
+                    hooks.Flush(hooks.Context);
 
                 header->Invoke(command);
                 header->Destroy(command);
@@ -71,11 +95,27 @@ namespace TEN::Renderer::Native::WebGL2
             chunk.Used = 0;
         }
 
-        if (flush != nullptr)
-            flush(flushContext);
+        if (hooks.Flush != nullptr)
+            hooks.Flush(hooks.Context);
+
+        if (hooks.End != nullptr)
+            hooks.End(hooks.Context);
 
         _currentChunk = 0;
         _count = 0;
+        _uniformsUsed = 0;
+    }
+
+    CommandQueue::CommandQueue()
+    {
+        for (auto& list : _lists)
+            list.SetSerial(++_lastSerial);
+    }
+
+    void CommandQueue::Execute(CommandList& list)
+    {
+        list.ExecuteAndClear(_hooks);
+        list.SetSerial(++_lastSerial);
     }
 
     void CommandQueue::SubmitFrame()
@@ -115,7 +155,7 @@ namespace TEN::Renderer::Native::WebGL2
         // Run outside the lock, so the engine records the next frame meanwhile.
         double executeStart = emscripten_get_now();
         _executedCommands += list->GetCount();
-        list->ExecuteAndClear(_flush, _flushContext);
+        Execute(*list);
         _executeMilliseconds += emscripten_get_now() - executeStart;
         _frameCount++;
 
@@ -133,7 +173,7 @@ namespace TEN::Renderer::Native::WebGL2
         ExecutePendingFrame();
 
         auto lock = std::lock_guard<std::mutex>(_mutex);
-        _recording->ExecuteAndClear(_flush, _flushContext);
+        Execute(*_recording);
     }
 
     void CommandQueue::Shutdown()

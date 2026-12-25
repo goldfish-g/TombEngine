@@ -12,6 +12,7 @@
 #include "Renderer/Native/WebGL2/WebGL2SpriteFont.h"
 #include "Specific/configuration.h"
 #include "Specific/EngineMain.h"
+#include "Specific/Platform/Web/CanvasWeb.h"
 
 namespace TEN::Renderer::Native::WebGL2
 {
@@ -267,11 +268,54 @@ namespace TEN::Renderer::Native::WebGL2
     // Set while the page draws the frames itself (see TENWebHoldFrames).
     static bool AreFramesHeld = false;
 
-    void ExecuteBrowserFrame()
+    // The browser takes the graphics away where the device runs short of memory, among other
+    // reasons. Nothing made for the chip is left then, and a command that asks for something gets
+    // null. The page gets the event webglcontextlost, and starts the engine anew.
+    static bool AreGraphicsLost()
+    {
+        return emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context());
+    }
+
+    void ExecuteBrowserFrame(float smallestSceneScale)
     {
         auto* device = WebGL2GraphicsDevice::GetInstance();
-        if (device != nullptr && !AreFramesHeld)
-            device->ExecuteFrame();
+        if (device == nullptr || AreGraphicsLost())
+            return;
+
+        auto& sceneScale = device->GetSceneScaleControl();
+        sceneScale.SetSmallestScale(smallestSceneScale);
+        sceneScale.SetFrameTime(1000.0 / (g_Configuration.EnableHighFramerate ? 60 : 30));
+
+        if (AreFramesHeld)
+        {
+            sceneScale.Pause();
+            return;
+        }
+
+        double now = emscripten_get_now();
+        sceneScale.OnRefresh(now, device->ExecuteFrame());
+    }
+
+    float WebGL2GraphicsDevice::GetSceneScale()
+    {
+        return _sceneScale.GetScale();
+    }
+
+    float WebGL2GraphicsDevice::GetSmallestSceneScale()
+    {
+        return _sceneScale.GetSmallestScale();
+    }
+
+    void WebGL2GraphicsDevice::SetDrawnSceneScale(float scale)
+    {
+        auto* control = &_sceneScale;
+        RecordState([control, scale]() { control->OnSceneDrawn(scale); });
+    }
+
+    void WebGL2GraphicsDevice::SetAlwaysFiltered(ITextureBase* texture)
+    {
+        auto* native = GetNative(texture);
+        Record([native]() { native->IsAlwaysFiltered = true; });
     }
 
     unsigned int WebGL2GraphicsDevice::GetPresentedFrameCount()
@@ -294,6 +338,15 @@ namespace TEN::Renderer::Native::WebGL2
 
         case FRAME_STAT_CONTROL_TIME:
             return ControlPhaseTotalTime;
+
+        case FRAME_STAT_SCENE_SCALE:
+            return _sceneScale.GetScale();
+
+        case FRAME_STAT_CHIP_TIME:
+            return _sceneScale.GetChipTime();
+
+        case FRAME_STAT_SCENE_CHANGES:
+            return _sceneScale.ChangeCount;
 
         default:
             // The executor's counts (ExecutorCount) follow.
@@ -829,17 +882,31 @@ namespace TEN::Renderer::Native::WebGL2
 
     void WebGL2GraphicsDevice::UpdateConstantBuffer(IConstantBuffer* constantBuffer, void* data, int size)
     {
+        UpdateConstantBufferPart(constantBuffer, data, size, 0);
+    }
+
+    void WebGL2GraphicsDevice::UpdateConstantBufferPart(IConstantBuffer* constantBuffer, void* data, int size, int unread)
+    {
         auto* buffer = static_cast<WebGL2ConstantBuffer*>(constantBuffer);
         if (buffer == nullptr || data == nullptr)
             return;
 
         // As in Direct3D 11: a size copies only that much from the start.
         int bytes = (size > 0 && size < buffer->GetSize()) ? size : buffer->GetSize();
-        auto copy = std::vector<unsigned char>((unsigned char*)data, (unsigned char*)data + bytes);
 
         auto* native = buffer->GetNativeBuffer();
         auto* executor = &_executor;
-        RecordState([executor, native, copy = std::move(copy)]() mutable { executor->UpdateConstantBuffer(native, copy); });
+        if (_uploadsSingly)
+        {
+            auto copy = std::vector<unsigned char>((unsigned char*)data, (unsigned char*)data + bytes);
+            RecordState([executor, native, copy = std::move(copy)]() mutable { executor->UpdateConstantBuffer(native, copy); });
+            return;
+        }
+
+        _queue.RecordUniforms(native->Recorded, (const unsigned char*)data, unread, bytes, [=](int offset)
+        {
+            return [=]() { executor->UpdateConstantBuffer(native, offset, unread, bytes); };
+        });
     }
 
     void WebGL2GraphicsDevice::BindConstantBuffer(ShaderStage shaderStage, ConstantBufferRegister constantBufferType, IConstantBuffer* buffer)
@@ -1161,7 +1228,12 @@ namespace TEN::Renderer::Native::WebGL2
             _maxAnisotropy, maxBlockSize, _parallelShaderCompile), LogLevel::Info);
 
         _executor.Initialize(&_shaders, _floatLinear, _maxAnisotropy);
-        _queue.SetFlush(&Executor::FlushPendingDrawOf, &_executor);
+        _queue.SetHooks(_executor.GetListHooks());
+
+        // For a page to compare: &uploads=single, &scene=<percent> (see ten-web/play.html).
+        _uploadsSingly = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSingleUploads'] ? 1 : 0; });
+        _sceneScale.SetSmallestScale(TEN::Platform::GetCssPixelScale());
+        _sceneScale.SetFixedScale(MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSceneScale'] || 0; }) / 100.0f);
     }
 
     void WebGL2GraphicsDevice::Initialize()
@@ -1257,8 +1329,8 @@ namespace TEN::Renderer::Native::WebGL2
             Record([this, vertex, pixel]() { _shaders.PrepareProgram(vertex, pixel); });
         }
 
-        // SMAA is compiled for a screen size on Windows. Here it is told the size when bound, which
-        // may change while the game runs (see BindShader).
+        // SMAA is compiled for a screen size on Windows. Here it is told that of the viewport when
+        // bound, which changes while the game runs (see BindShader).
         shader->HasSmaaMetrics = (request.Macros.find("SMAA_RT_METRICS") != request.Macros.end());
 
         return shader;
@@ -1286,7 +1358,7 @@ namespace TEN::Renderer::Native::WebGL2
             return;
         }
 
-        auto metrics = std::array<float, 4>{ 1.0f / _screenWidth, 1.0f / _screenHeight, (float)_screenWidth, (float)_screenHeight };
+        auto metrics = std::array<float, 4>{ 1.0f / _viewportSize.x, 1.0f / _viewportSize.y, (float)_viewportSize.x, (float)_viewportSize.y };
         bool hasMetrics = webShader->HasSmaaMetrics;
 
         if (shaderStage == ShaderStage::VertexShader && (webShader->VertexStage != nullptr || forceNull))
@@ -1334,6 +1406,7 @@ namespace TEN::Renderer::Native::WebGL2
     void WebGL2GraphicsDevice::SetViewport(RendererViewport viewport)
     {
         auto* executor = &_executor;
+        _viewportSize = Vector2i(viewport.Width, viewport.Height);
         RecordState([executor, viewport]() { executor->SetViewport(viewport); });
     }
 
@@ -1408,18 +1481,23 @@ extern "C" EMSCRIPTEN_KEEPALIVE void TENWebHoldFrames(int hold)
 
 extern "C" EMSCRIPTEN_KEEPALIVE int TENWebDrawFrame()
 {
-    auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
-    return (device != nullptr && device->ExecuteFrame()) ? 1 : 0;
+    using namespace TEN::Renderer::Native::WebGL2;
+
+    auto* device = WebGL2GraphicsDevice::GetInstance();
+    return (device != nullptr && !AreGraphicsLost() && device->ExecuteFrame()) ? 1 : 0;
 }
 
 // Also to measure: 0 ambient occlusion on or off, 1 the antialiasing (AntialiasingMode), as the
-// display settings set them but for this run only.
+// display settings set them but for this run only; 2 the share of the screen's width and height
+// the 3D scene is drawn at, in thousandths, 0 as the engine chooses.
 extern "C" EMSCRIPTEN_KEEPALIVE void TENWebSetGraphicsOption(int option, int value)
 {
     if (option == 0)
         g_Configuration.EnableAmbientOcclusion = (value != 0);
     else if (option == 1)
         g_Configuration.AntialiasingMode = (AntialiasingMode)value;
+    else if (option == 2 && TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance() != nullptr)
+        TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance()->GetSceneScaleControl().SetFixedScale(value / 1000.0f);
 }
 
 #endif

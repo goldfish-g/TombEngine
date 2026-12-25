@@ -74,6 +74,10 @@ namespace TEN::Renderer::Graphics
 		virtual std::unique_ptr<IConstantBuffer> CreateConstantBuffer(int size, std::string name) = 0;
 
 		virtual void UpdateConstantBuffer(IConstantBuffer* constantBuffer, void* data, int size = 0) = 0;
+
+		// The same where the draws that follow don't read the first bytes (unread), which a device
+		// may then leave out.
+		virtual void UpdateConstantBufferPart(IConstantBuffer* constantBuffer, void* data, int size, int unread) { UpdateConstantBuffer(constantBuffer, data, size); }
 		virtual void BindConstantBuffer(ShaderStage shaderStage, ConstantBufferRegister constantBufferType, IConstantBuffer* buffer) = 0;
 
 		virtual std::unique_ptr<IStructuredBuffer> CreateStructuredBuffer(int stride, int elementCount, std::wstring name) = 0;
@@ -153,6 +157,17 @@ namespace TEN::Renderer::Graphics
 		// Moves what is drawn toward the viewer in depth (glPolygonOffset), for a pass that draws again
 		// what an earlier one drew, with other shaders. 0, 0: none. Not on Direct3D 11 here.
 		virtual void SetDepthBias(float units, float slope) {}
+
+		// The share of the screen's width and height to draw the 3D scene at, below 1 where the device
+		// draws fewer pixels to keep up with the display, and the smallest share it ever asks for.
+		// The renderer tells the one it draws a scene at.
+		virtual float GetSceneScale() { return 1.0f; }
+		virtual float GetSmallestSceneScale() { return 1.0f; }
+		virtual void SetDrawnSceneScale(float scale) {}
+
+		// Has a texture filtered also where shaders sample it with the point sampler, for one drawn at
+		// a lower resolution than what reads it. Not on Direct3D 11 here.
+		virtual void SetAlwaysFiltered(ITextureBase* texture) {}
 
 		virtual ~IGraphicsDevice() = default;
 	};

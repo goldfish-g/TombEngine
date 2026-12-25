@@ -47,6 +47,12 @@ namespace TEN::Renderer::Native::WebGL2
         BoundUniformBuffer = (GLint)buffer;
     }
 
+    void BindUniformBufferRange(int index, GLuint buffer, int offset, int size)
+    {
+        glBindBufferRange(GL_UNIFORM_BUFFER, index, buffer, offset, size);
+        BoundUniformBuffer = (GLint)buffer;
+    }
+
     void ForgetUniformBuffer(GLuint buffer)
     {
         if (BoundUniformBuffer == (GLint)buffer)
@@ -451,6 +457,7 @@ void main()
             memcpy(_smaaMetrics, smaaMetrics, sizeof(_smaaMetrics));
             memcpy(_smaaBuffer.Data.data(), _smaaMetrics, sizeof(_smaaMetrics));
             _smaaBuffer.Version++;
+            _smaaBuffer.DirtyBytes = sizeof(_smaaMetrics);
         }
     }
 
@@ -811,6 +818,71 @@ void main()
         buffer.DirtyBytes = 0;
     }
 
+    void Executor::BeginList(const unsigned char* uniforms, int size)
+    {
+        _listUniforms = uniforms;
+        if (size == 0)
+            return;
+
+        _listUniformBuffer = (_listUniformBuffer + 1) % LIST_UNIFORM_BUFFERS;
+        auto& buffer = _listUniformBuffers[_listUniformBuffer];
+        auto& capacity = _listUniformBufferSizes[_listUniformBuffer];
+        if (buffer == 0)
+            glGenBuffers(1, &buffer);
+
+        BindUniformBufferTarget(buffer);
+
+        // The last contents may be shorter than the block a shader declares, all of which has to
+        // be there.
+        int needed = size + ZERO_UNIFORM_BUFFER_SIZE;
+        if (capacity < needed)
+        {
+            capacity = needed + needed / 2;
+            glBufferData(GL_UNIFORM_BUFFER, capacity, nullptr, GL_DYNAMIC_DRAW);
+        }
+
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, size, uniforms);
+        Counts[(int)ExecutorCount::BufferUploads]++;
+    }
+
+    void Executor::EndList()
+    {
+        // What the buffers were given last is theirs until they are given something else.
+        for (auto* buffer : _listConstantBuffers)
+        {
+            FetchFromList(*buffer);
+            buffer->ListOffset = NO_VALUE;
+        }
+
+        _listConstantBuffers.clear();
+        _listUniforms = nullptr;
+    }
+
+    CommandListHooks Executor::GetListHooks()
+    {
+        auto hooks = CommandListHooks{};
+        hooks.Context = this;
+        hooks.Begin	  = [](void* executor, const unsigned char* uniforms, int size) { ((Executor*)executor)->BeginList(uniforms, size); };
+        hooks.Flush	  = [](void* executor) { ((Executor*)executor)->FlushPendingDraw(); };
+        hooks.End	  = [](void* executor) { ((Executor*)executor)->EndList(); };
+        return hooks;
+    }
+
+    // Brings a buffer's own data up to the contents it was given last in the list that runs.
+    void Executor::FetchFromList(NativeConstantBuffer& buffer)
+    {
+        if (!buffer.IsDataBehind)
+            return;
+
+        if ((int)buffer.Data.size() < buffer.ListSize)
+            buffer.Data.resize(buffer.ListSize);
+
+        memcpy(buffer.Data.data() + buffer.ListUnread, _listUniforms + buffer.ListOffset + buffer.ListUnread, buffer.ListSize - buffer.ListUnread);
+        buffer.DirtyBytes = std::max(buffer.DirtyBytes, buffer.ListSize);
+        buffer.Version++;
+        buffer.IsDataBehind = false;
+    }
+
     void Executor::ApplyConstantBuffers(const Program& program)
     {
         for (const auto& block : program.Blocks)
@@ -822,17 +894,33 @@ void main()
                 buffer = _constantBuffers[block.StageIndex][block.Register];
 
             GLuint id = _zeroUniformBuffer;
-            if (buffer != nullptr && buffer->Buffer != 0)
+            int offset = NO_VALUE;
+            if (buffer != nullptr && buffer->ListOffset != NO_VALUE && block.Layout->IsIdentity)
             {
+                id = _listUniformBuffers[_listUniformBuffer];
+                offset = buffer->ListOffset;
+            }
+            else if (buffer != nullptr && buffer->Buffer != 0)
+            {
+                // Not given contents in this list, or in another layout than the shader reads.
+                FetchFromList(*buffer);
                 UploadConstantBuffer(*buffer, *block.Layout);
                 id = buffer->Buffer;
             }
 
-            if (_boundUniformBuffers[block.Register] != id)
+            int reg = block.Register;
+            int size = (offset != NO_VALUE) ? block.Layout->Size : 0;
+            if (_boundUniformBuffers[reg] != id || _boundUniformOffsets[reg] != offset || _boundUniformSizes[reg] != size)
             {
-                BindUniformBufferBase(block.Register, id);
+                if (offset != NO_VALUE)
+                    BindUniformBufferRange(reg, id, offset, size);
+                else
+                    BindUniformBufferBase(reg, id);
+
                 Counts[(int)ExecutorCount::BufferBinds]++;
-                _boundUniformBuffers[block.Register] = id;
+                _boundUniformBuffers[reg] = id;
+                _boundUniformOffsets[reg] = offset;
+                _boundUniformSizes[reg]	  = size;
             }
         }
     }
@@ -904,6 +992,9 @@ void main()
                 if (isFloat32 && !_floatLinear)
                     sampler = _pointSamplers[unit.SamplerRegister] ? _pointSamplers[unit.SamplerRegister] : _pointClampSampler;
             }
+
+            if (texture != nullptr && texture->IsAlwaysFiltered)
+                sampler = _linearClampSampler;
 
             BindTextureUnit(unit.Unit, unit.Target, id, sampler);
         }
@@ -1342,6 +1433,19 @@ void main()
         _rasterDirty = true;
     }
 
+    void Executor::UpdateConstantBuffer(NativeConstantBuffer* buffer, int offset, int unread, int size)
+    {
+        FlushPendingDraw();
+
+        if (buffer->ListOffset == NO_VALUE)
+            _listConstantBuffers.push_back(buffer);
+
+        buffer->ListOffset	 = offset;
+        buffer->ListUnread	 = unread;
+        buffer->ListSize	 = size;
+        buffer->IsDataBehind = true;
+    }
+
     void Executor::UpdateConstantBuffer(NativeConstantBuffer* buffer, std::vector<unsigned char>& data)
     {
         if (buffer == nullptr)
@@ -1450,6 +1554,8 @@ void main()
                     _constantBuffers[stage][reg] = nullptr;
             }
         }
+
+        _listConstantBuffers.erase(std::remove(_listConstantBuffers.begin(), _listConstantBuffers.end(), buffer), _listConstantBuffers.end());
 
         for (int i = 0; i < MAX_CONSTANT_BUFFER_REGISTERS; i++)
         {

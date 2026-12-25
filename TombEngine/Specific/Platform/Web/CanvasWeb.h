@@ -11,6 +11,10 @@ namespace TEN::Platform
 	// SDL's window sizes can't tell: they come from CSS pixels, of which a phone has two to
 	// three times fewer each way, rounded to whole ones. Browser main thread only.
 	TEN::Math::Vector2i GetCanvasSize();
+
+	// The share of that size's width and height which one pixel for each CSS pixel makes, at most 1.
+	// Browser main thread only.
+	float GetCssPixelScale();
 }
 
 #endif
