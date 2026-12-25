@@ -10,6 +10,7 @@
 #include "Game/Lara/lara_fire.h"
 #include "Game/Lara/lara_helpers.h"
 #include "Game/Setup.h"
+#include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 #include "Scripting/Internal/ReservedScriptNames.h"
 #include "Scripting/Internal/TEN/Flow/Level/FlowLevel.h"
 #include "Scripting/Internal/TEN/Objects/Moveable/MoveableObject.h"
@@ -112,11 +113,15 @@ namespace TEN::ArmsRace
 
 	void Enable(sol::state& lua)
 	{
+		// The inventory's tables are reset before the scripts are read again, after each level.
+		InitializeInventory();
+
 		if (Enabled)
 			return;
 
 		Enabled = true;
 		Reset();
+		LoadLanguage();
 
 		sol::table objects = lua[ScriptReserved_TEN]["Objects"];
 
@@ -131,10 +136,19 @@ namespace TEN::ArmsRace
 		sol::usertype<ScriptSink> sink = objects[ScriptReserved_Sink];
 		sink.set_function("MoveLara", &MovePlayerToSink);
 
-		// The French loading screens aren't used: this engine has one set of images for all languages.
+		// The scripts name the English and the French version of a picture, the level's one after the other.
 		sol::table flow = lua[ScriptReserved_TEN][ScriptReserved_Flow];
 		sol::usertype<Level> level = flow["Level"];
-		level["loadScreenFileFR"] = sol::property([](const Level& level) { return std::string(); }, [](Level& level, const std::string& path) {});
+		level["loadScreenFileFR"] = sol::property([](const Level& level) { return std::string(); }, [](Level& level, const std::string& path)
+		{
+			AddFrenchPicture(level.LoadScreenFileName, path);
+		});
+
+		flow.set_function(ScriptReserved_SetIntroImagePath, [](const std::string& path, const std::string& frenchPath)
+		{
+			g_GameFlow->IntroImagePath = path;
+			AddFrenchPicture(path, frenchPath);
+		});
 
 		// TombEngine 1.0.0 limited every level's view distance to this. The levels here ask for the same distance.
 		flow.set_function("SetFarView", [](int distance) {});

@@ -51,6 +51,7 @@ int TriggerActive(ItemInfo* item)
 		{
 			if (item->Timer > 0)
 			{
+				ArmsRace::ShowSecondsLeft(*item);
 				--item->Timer;
 				if (!item->Timer)
 					item->Timer = NO_VALUE;

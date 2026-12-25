@@ -535,7 +535,7 @@ void FlowHandler::LoadFlowScript()
 	}
 	else
 	{
-		return _translationMap.at(std::string(id)).at(0).c_str();
+		return ArmsRace::GetTranslation(_translationMap.at(std::string(id))).c_str();
 	}
 }
 

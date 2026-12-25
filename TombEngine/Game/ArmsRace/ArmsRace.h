@@ -18,7 +18,9 @@ struct CollisionInfo;
 struct ItemInfo;
 struct LaraInfo;
 struct WeaponInfo;
+enum class GameStatus;
 enum class LaraWeaponType : int;
+enum class SoundTrackType;
 
 namespace TEN::ArmsRace
 {
@@ -122,6 +124,40 @@ namespace TEN::ArmsRace
 	void InitializeStatue(ItemInfo& item);
 	void BeginStatueUpdate(ItemInfo& item);
 	void EndStatueUpdate(ItemInfo& item, const AI_INFO& ai);
+
+	// Screens
+
+	void DrawHud(bool canDrawBars);
+	void ShowSecondsLeft(const ItemInfo& item);
+	void UpdateSecondsLeft();
+
+	extern char OnlyAmmoType; // Selected ammo of a weapon with one kind, always 0.
+
+	void InitializeInventory();
+	void DrawCompass(const ItemInfo& laraItem);
+
+	bool	   HasEndScreen();
+	GameStatus RunEndScreen();
+	void	   DrawGameOverMenu();
+
+	void OpenLanguageMenu();
+	void HandleLanguageMenu();
+	void DrawLanguageOption(int y);
+	void DrawLanguageMenu();
+
+	// Languages
+
+	void			   LoadLanguage();
+	void			   AddFrenchPicture(const std::string& path, const std::string& frenchPath);
+	std::string		   GetPicturePath(const std::string& path);
+	const char*		   GetLogoPath();
+	const std::string& GetTranslation(const std::vector<std::string>& strings);
+
+	// Music
+
+	void		   InitializeTracks(int& secretTrackIndex);
+	float		   GetBackgroundMusicDamp(float damp);
+	SoundTrackType GetAmbientTrackType(bool isTitle);
 }
 
 // For the parts of the engine that are in no namespace.

@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Sound/sound.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/gui.h"
@@ -565,7 +566,7 @@ void PlaySoundTrack(const std::string& track, SoundTrackType type, std::optional
 	if (type == SoundTrackType::OneShot)
 	{
 		if (BASS_ChannelIsActive(SoundtrackSlot[(int)SoundTrackType::BGM].Channel))
-			BASS_ChannelSlideAttribute(SoundtrackSlot[(int)SoundTrackType::BGM].Channel, BASS_ATTRIB_VOL, masterVolume * SOUND_BGM_DAMP_COEFFICIENT, SOUND_XFADETIME_BGM_START);
+			BASS_ChannelSlideAttribute(SoundtrackSlot[(int)SoundTrackType::BGM].Channel, BASS_ATTRIB_VOL, masterVolume * ArmsRace::GetBackgroundMusicDamp(SOUND_BGM_DAMP_COEFFICIENT), SOUND_XFADETIME_BGM_START);
 		BASS_ChannelSetSync(stream, BASS_SYNC_FREE | BASS_SYNC_ONETIME | BASS_SYNC_MIXTIME, 0, Sound_FinishOneshotTrack, NULL);
 	}
 
@@ -1049,6 +1050,7 @@ void Sound_Init(const std::string& gameDirectory)
 	// Initialize and collect soundtrack paths.
 	FullAudioDirectory = gameDirectory + TRACKS_PATH;
 	EnumerateLegacyTracks();
+	ArmsRace::InitializeTracks(SecretSoundIndex);
 
 	// List all found sound devices. First device is always a dummy null device
 	// so if the list returns 1 element that means that not sound devices are installed

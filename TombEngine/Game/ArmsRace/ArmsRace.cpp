@@ -58,6 +58,8 @@ namespace TEN::ArmsRace
 
 		if (BossItemNumber != NO_VALUE && g_Level.Items[BossItemNumber].HitPoints <= 0)
 			BossItemNumber = NO_VALUE;
+
+		UpdateSecondsLeft();
 	}
 
 	// The antigravity node halves the pull on the player.

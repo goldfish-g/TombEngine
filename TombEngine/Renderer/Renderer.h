@@ -750,6 +750,8 @@ namespace TEN::Renderer
 
 		RendererMesh* GetRendererMeshFromTrMesh(RendererObject* obj, MESH* meshPtr, short boneIndex, int isJoints, int isHairs, int* lastVertex, int* lastIndex);
 		void DrawBar(float percent, const RendererHudBar& bar, GAME_OBJECT_ID textureSlot, int frame, bool poison);
+		std::unique_ptr<RendererHudBar> CreateHudBar(const Vector2& pos, const Vector2& verticalPos, const Vector2& size, const std::array<Vector4, RendererHudBar::COLOR_COUNT>& colors);
+		void SetLogo(const char* path);
 		void Create();
 		void Initialize(const std::string& gameDir, int w, int h, bool windowed);
 		void ReloadShaders(bool recompileAAShaders = false);
