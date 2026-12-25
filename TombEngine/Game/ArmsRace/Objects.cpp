@@ -751,6 +751,11 @@ namespace TEN::ArmsRace
 		if (Objects[ID_COG].loaded)
 			Objects[ID_COG].collision = CollideCog;
 
+		// Hangs there until a bolt lights it, see IgniteFires(), instead of burning down on its own.
+		Objects[ID_FIREROPE].Initialize = nullptr;
+		Objects[ID_FIREROPE].control = nullptr;
+		Objects[ID_FIREROPE].collision = nullptr;
+
 		WrapInitialize(ID_TWOBLOCK_PLATFORM, InitializePlatformSwitch);
 		WrapControl(ID_TWOBLOCK_PLATFORM, ControlPlatformSwitch);
 
