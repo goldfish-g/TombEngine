@@ -45,6 +45,9 @@ title level). The sources are read from `TombEngine.vcxproj`.
   can't deadlock the page, and what replaces the libraries with no browser build: a
   mixer for BASS (sound), the browser's own `<video>` for libVLC (`VideoWeb.cpp`), and
   nothing for Discord (nothing to talk to in a page).
+- **Games with online play** - ask for LuaSocket, whose network part is a Windows DLL.
+  `LuaSocketWeb.cpp` answers in its place as it does on a PC without a network, so such
+  a game starts for one player if its scripts allow playing without their server.
 - **Videos** - play in `<video>` elements of the page (`Module.tenWebVideo` in
   `pre.js`): the browser decodes them and plays their sound, and the engine copies
   each frame into its video texture on the GPU, scaled down to 2048 pixels at most.
