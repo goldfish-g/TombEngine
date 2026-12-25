@@ -457,6 +457,7 @@ void main()
             memcpy(_smaaMetrics, smaaMetrics, sizeof(_smaaMetrics));
             memcpy(_smaaBuffer.Data.data(), _smaaMetrics, sizeof(_smaaMetrics));
             _smaaBuffer.Version++;
+            _smaaBuffer.DirtyBytes = sizeof(_smaaMetrics);
         }
     }
 
