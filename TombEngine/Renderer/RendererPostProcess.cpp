@@ -228,7 +228,8 @@ namespace TEN::Renderer
 		_graphicsDevice->ClearDepthStencil(renderTarget->GetDepthTarget(), DepthStencilClearFlags::DepthAndStencil, 1.0f, 0);
 		_graphicsDevice->BindRenderTarget(renderTarget->GetRenderTarget(), renderTarget->GetDepthTarget());
 
-		BindTexture(TextureRegister::ColorMap, _postProcessRenderTarget[currentRenderTarget]->GetRenderTarget(), SamplerStateRegister::PointWrap);
+		bool isScaled = (_drawSize != _stPostProcessBuffer.ViewportSize);
+		BindTexture(TextureRegister::ColorMap, _postProcessRenderTarget[currentRenderTarget]->GetRenderTarget(), isScaled ? SamplerStateRegister::LinearClamp : SamplerStateRegister::PointWrap);
 
 		DrawTriangles(3, 0);
 
