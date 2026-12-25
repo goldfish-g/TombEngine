@@ -2,6 +2,7 @@
 #include "Objects/TR5/Entity/tr5_roman_statue.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_room.h"
 #include "Game/control/box.h"
 #include "Game/effects/debris.h"
@@ -80,7 +81,7 @@ namespace TEN::Entities::Creatures::TR5
 	{
 		pos = GetJointPosition(item, joint, pos);
 
-		if (!(GetRandomControl() & 0x1F))
+		if (!(GetRandomControl() & 0x1F) && !ArmsRace::Enabled)
 		{
 			int fxNumber = CreateNewEffect(item->RoomNumber, ID_BODY_PART, Pose(pos, EulerAngles(0, 2 * GetRandomControl(), 0)));
 			if (fxNumber != NO_VALUE)
@@ -273,6 +274,8 @@ namespace TEN::Entities::Creatures::TR5
 		item->Pose.Position.z += 486 * phd_cos(item->Pose.Orientation.y + ANGLE(90.0f));
 
 		memset(&RomanStatueData, 0, sizeof(RomanStatueInfo));
+
+		ArmsRace::InitializeStatue(*item);
 	}
 
 	void RomanStatueControl(short itemNumber)
@@ -287,6 +290,9 @@ namespace TEN::Entities::Creatures::TR5
 		short joint0 = 0;
 		short joint1 = 0;
 		short joint2 = 0;
+
+		ArmsRace::BeginStatueUpdate(*item);
+
 		auto prevMeshSwapBits = item->Model.MeshIndex;
 
 		// At determined HP values, the statue sheds material.
@@ -438,7 +444,9 @@ namespace TEN::Entities::Creatures::TR5
 
 					color = (deltaFrame2 * ((GetRandomControl() & 0x3F) + 128)) / 16;
 
-					if (item->TriggerFlags)
+					if (ArmsRace::IsStatueBurning(*item))
+						SpawnDynamicLight(pos2.x, pos2.y, pos2.z, 16, 235, 100, 52);
+					else if (item->TriggerFlags)
 						SpawnDynamicLight(pos2.x, pos2.y, pos2.z, 16, 0, color, color / 2);
 					else
 						SpawnDynamicLight(pos2.x, pos2.y, pos2.z, 16, 0, color / 2, color);
@@ -809,6 +817,8 @@ namespace TEN::Entities::Creatures::TR5
 			default:
 				break;
 			}
+
+			ArmsRace::EndStatueUpdate(*item, ai);
 		}
 		else
 		{

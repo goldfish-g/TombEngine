@@ -2,6 +2,7 @@
 #include "Objects/TR4/Entity/tr4_baddy.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Point.h"
 #include "Game/control/box.h"
@@ -297,7 +298,7 @@ namespace TEN::Entities::TR4
 		}
 
 		// OCB: crouch and jump in train levels?
-		if (ocb > 100)
+		if (ocb > 100 && ArmsRace::IsCrouchingBaddy(*item))
 		{
 			item->Animation.AnimNumber = BADDY_ANIM_CROUCH;
 			item->Animation.FrameNumber = 0;
@@ -343,7 +344,7 @@ namespace TEN::Entities::TR4
 
 		short ocb = item->TriggerFlags % 1000;
 
-		if (ocb)
+		if (ocb && !ArmsRace::IsSpecialBaddy(*item))
 		{
 			creature->MaxTurn = 0;
 			creature->LOT.IsJumping = true;
@@ -505,6 +506,9 @@ namespace TEN::Entities::TR4
 		}
 		else
 		{
+			if (ArmsRace::UpdateBaddy(*item))
+				return;
+
 			if (item->AIBits)
 				GetAITarget(creature);
 			else if (!creature->Enemy)
@@ -541,7 +545,8 @@ namespace TEN::Entities::TR4
 
 			CreatureMood(item, &AI, true);
 
-			angle = CreatureTurn(item, creature->MaxTurn);
+			if (!ArmsRace::Enabled || item->Animation.ActiveState != BADDY_STATE_CROUCH)
+				angle = CreatureTurn(item, creature->MaxTurn);
 
 			// Is baddy alerted?
 			if (item->HitStatus ||
@@ -642,7 +647,7 @@ namespace TEN::Entities::TR4
 					break;
 				}
 
-				if (Targetable(item, &AI) && item->ItemFlags[2] > 0)
+				if (Targetable(item, &AI) && (ArmsRace::Enabled ? !ArmsRace::IsBaddyResting(*item) : item->ItemFlags[2] > 0))
 				{
 					if (item->TestMeshSwapFlags(MESHSWAPFLAGS_BADDY_GUN))
 					{
@@ -782,7 +787,7 @@ namespace TEN::Entities::TR4
 				else if (laraAI.ahead)
 					joint3 = laraAI.angle;
 
-				if (Targetable(item, &AI) && item->ItemFlags[2] > 0)
+				if (Targetable(item, &AI) && (ArmsRace::Enabled || item->ItemFlags[2] > 0))
 				{
 					item->Animation.TargetState = BADDY_STATE_IDLE;
 					break;
@@ -854,7 +859,7 @@ namespace TEN::Entities::TR4
 					joint3 = AI.angle;
 				
 				if (Random::GenerateInt(0, 30) > 20 &&
-					objectNumber == ID_BADDY2 &&
+					(ArmsRace::Enabled ? item->ObjectNumber : objectNumber) == ID_BADDY2 &&
 					item->Animation.FrameNumber == FRAME_BADDY_RUN_TO_SOMERSAULT &&
 					height3 == height1 &&
 					abs(height1 - item->Pose.Position.y) < CLICK(1.5f) &&
@@ -864,7 +869,7 @@ namespace TEN::Entities::TR4
 					creature->MaxTurn = 0;
 					break;
 				}
-				else if ((Targetable(item, &AI) && item->ItemFlags[2] > 0) ||
+				else if ((Targetable(item, &AI) && (ArmsRace::Enabled || item->ItemFlags[2] > 0)) ||
 					canJump1Sector ||
 					canJump2Sectors ||
 					creature->MonkeySwingAhead ||
@@ -1084,6 +1089,9 @@ namespace TEN::Entities::TR4
 				break;
 
 			case BADDY_STATE_CROUCH:
+				if (ArmsRace::IsBaddyWaiting(*item))
+					break;
+
 				if (!item->ItemFlags[0])
 				{
 					if (creature->Enemy)
@@ -1197,7 +1205,7 @@ namespace TEN::Entities::TR4
 				if (!(item->AIBits & MODIFY))
 					item->ItemFlags[2]--;
 
-				if (!ShotLara(item, &AI, BaddyGunBite, joint1, 15))
+				if (!ShotLara(item, &AI, BaddyGunBite, joint1, 15) || ArmsRace::IsBaddyMovingOn(*item))
 					item->Animation.TargetState = BADDY_STATE_IDLE;
 
 				creature->MuzzleFlash[0].Bite = BaddyGunBite;
