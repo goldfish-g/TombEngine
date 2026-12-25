@@ -98,6 +98,12 @@ title level). The sources are read from `TombEngine.vcxproj`.
   `Specific/Platform/Web/WebFiles.h`): the level loaded last and nothing else.
   Texture uploads go to the main thread once 64 MB of them wait, rather than at the
   next frame, which loading a level's textures would hold back.
+- **Arms Race** - TRCustoms level 3457 ran on a TombEngine 1.0.0 its author, JesseG (wolfcheese),
+  had changed. `Game/ArmsRace` holds what its level uses of that, adapted from
+  <https://github.com/wolfcheese/ArmsRace>, published there in 2022 without a licence file and
+  used here with credit. It does nothing until a game's `Gameflow.lua` calls
+  `TEN.Flow.EnableArmsRace()`, which `ten-convert` writes into that of this game only; the rest of
+  the engine reaches it through the functions in `ArmsRace.h`, which return at once otherwise.
 
 ## Running
 
