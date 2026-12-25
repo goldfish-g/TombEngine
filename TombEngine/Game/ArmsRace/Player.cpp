@@ -131,17 +131,11 @@ namespace TEN::ArmsRace
 		laraItem.Pose.Position.z += (int)(phd_cos(laraItem.Pose.Orientation.y) * CLICK(1));
 	}
 
-	// A flipped room has its walls iced over, which can't be climbed.
-	static bool IsRoomIced(const ItemInfo& item)
-	{
-		int flipNumber = g_Level.Rooms[item.RoomNumber].flipNumber;
-		return (flipNumber != NO_VALUE && FlipStats[flipNumber]);
-	}
-
-	// From the lower end of a ladder to a monkey swing behind the player.
+	// From the lower end of a ladder to a monkey swing behind the player. A flipped room has its walls iced
+	// over, which can't be climbed.
 	bool TryLadderToMonkeySwing(ItemInfo& item)
 	{
-		if (!Enabled || IsRoomIced(item))
+		if (!Enabled || IsRoomFlipped(item.RoomNumber))
 			return false;
 
 		int x = item.Pose.Position.x + (int)(phd_sin(item.Pose.Orientation.y) * CLICK(1));
@@ -171,7 +165,7 @@ namespace TEN::ArmsRace
 	// From a monkey swing to a ladder in front of the player.
 	bool TryMonkeySwingToLadder(ItemInfo& item, CollisionInfo& coll)
 	{
-		if (!Enabled || IsRoomIced(item))
+		if (!Enabled || IsRoomFlipped(item.RoomNumber))
 			return false;
 
 		int x = item.Pose.Position.x + (int)(phd_sin(item.Pose.Orientation.y) * CLICK(2));

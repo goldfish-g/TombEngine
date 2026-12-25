@@ -319,6 +319,7 @@ namespace TEN::ArmsRace
 
 	constexpr auto STATUE_ROOM_FLAG	  = 4;
 	constexpr auto STATUE_ATTACK_FLAG = 5;
+	constexpr auto STATUE_PARTS_FLAG  = 6;
 	constexpr auto STATUE_ATTACK_FIRE = 0;
 	constexpr auto STATUE_ATTACK_ICE  = 1;
 
@@ -357,15 +358,9 @@ namespace TEN::ArmsRace
 		return nullptr;
 	}
 
-	static int GetArenaFlipNumber(const ItemInfo& item)
-	{
-		return g_Level.Rooms[item.ItemFlags[STATUE_ROOM_FLAG]].flipNumber;
-	}
-
 	static bool IsArenaIced(const ItemInfo& item)
 	{
-		int flipNumber = GetArenaFlipNumber(item);
-		return (flipNumber != NO_VALUE && FlipStats[flipNumber]);
+		return IsRoomFlipped(item.ItemFlags[STATUE_ROOM_FLAG]);
 	}
 
 	static void AttackWithFire(ItemInfo& item)
@@ -412,18 +407,17 @@ namespace TEN::ArmsRace
 		if (IsArenaIced(item))
 		{
 			Weather.Flash(242, 161, 22, FLASH_SPEED);
-			DoFlipMap(GetArenaFlipNumber(item));
+			DoFlipMap(GetFlipNumber(item.ItemFlags[STATUE_ROOM_FLAG]));
 		}
 	}
 
 	static void AttackWithIce(ItemInfo& item)
 	{
-		int flipNumber = GetArenaFlipNumber(item);
-		if (flipNumber == NO_VALUE || IsArenaIced(item))
+		if (IsArenaIced(item))
 			return;
 
 		Weather.Flash(7, 215, 247, FLASH_SPEED);
-		DoFlipMap(flipNumber);
+		DoFlipMap(GetFlipNumber(item.ItemFlags[STATUE_ROOM_FLAG]));
 	}
 
 	bool IsStatueBurning(const ItemInfo& item)
@@ -440,26 +434,47 @@ namespace TEN::ArmsRace
 		item.ItemFlags[STATUE_ATTACK_FLAG] = STATUE_ATTACK_ICE;
 	}
 
+	// The parts it has lost. The item's own flags for that need an object with broken parts, which the level lacks.
+	static short GetStatuePartFlag(int meshIndex)
+	{
+		return (1 << (meshIndex % 16));
+	}
+
+	static bool HasLostStatuePart(const ItemInfo& item, int meshIndex)
+	{
+		return (item.ItemFlags[STATUE_PARTS_FLAG] & GetStatuePartFlag(meshIndex));
+	}
+
 	static void ShedStatueMesh(ItemInfo& item, int meshIndex, int bits)
 	{
 		ExplodeItemNode(&item, meshIndex, 0, bits);
 		item.MeshBits |= 1 << meshIndex;
-		item.SetMeshSwapFlags(1 << meshIndex);
+		item.ItemFlags[STATUE_PARTS_FLAG] |= GetStatuePartFlag(meshIndex);
 	}
 
-	// Before the boss's own update. It loses its parts at other hit points, without flinching.
-	void BeginStatueUpdate(ItemInfo& item)
+	bool IsStatuePartBroken(ItemInfo& item, int meshIndex)
+	{
+		return (Enabled ? HasLostStatuePart(item, meshIndex) : item.TestMeshSwapFlags(1 << meshIndex));
+	}
+
+	// Before the boss's own update. It loses its parts at other hit points, without flinching. Returns true if so.
+	bool BeginStatueUpdate(ItemInfo& item)
 	{
 		if (!Enabled)
-			return;
+			return false;
 
-		if (item.HitPoints >= 1)
+		if (item.HitPoints < 1)
 		{
-			if (item.HitPoints < 125 && !item.TestMeshSwapFlags(1 << 8))
+			if (!HasLostStatuePart(item, 16))
+				ShedStatueMesh(item, 16, 8);
+		}
+		else
+		{
+			if (item.HitPoints < 125 && !HasLostStatuePart(item, 8))
 			{
 				ShedStatueMesh(item, 8, 8);
 			}
-			else if (item.HitPoints < 300 && !item.TestMeshSwapFlags(1 << 10))
+			else if (item.HitPoints < 300 && !HasLostStatuePart(item, 10))
 			{
 				ShedStatueMesh(item, 10, 32);
 				ExplodeItemNode(&item, 11, 0, 32);
@@ -475,7 +490,7 @@ namespace TEN::ArmsRace
 				item.ItemFlags[STATUE_ATTACK_FLAG] = STATUE_ATTACK_FIRE;
 				Weather.Flash(28, 242, 24, FLASH_SPEED);
 			}
-			else if (item.HitPoints < 450 && !item.TestMeshSwapFlags(1 << 4))
+			else if (item.HitPoints < 450 && !HasLostStatuePart(item, 4))
 			{
 				ShedStatueMesh(item, 4, 8);
 			}
@@ -485,6 +500,7 @@ namespace TEN::ArmsRace
 
 		StatuePrevTargetState = item.Animation.TargetState;
 		StatuePrevFlags = GetCreature(item).Flags;
+		return true;
 	}
 
 	// After the boss's own decisions and before it is animated: what it does instead.

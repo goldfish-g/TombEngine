@@ -291,12 +291,16 @@ namespace TEN::Entities::Creatures::TR5
 		short joint1 = 0;
 		short joint2 = 0;
 
-		ArmsRace::BeginStatueUpdate(*item);
+		bool hasShed = ArmsRace::BeginStatueUpdate(*item);
 
 		auto prevMeshSwapBits = item->Model.MeshIndex;
 
 		// At determined HP values, the statue sheds material.
-		if (item->HitPoints < 1 && !item->TestMeshSwapFlags(MS_HEAVY_DMG))
+		if (hasShed)
+		{
+			// Arms Race's statue has its own stages.
+		}
+		else if (item->HitPoints < 1 && !item->TestMeshSwapFlags(MS_HEAVY_DMG))
 		{
 			ExplodeItemNode(item, 16, 0, 8);
 			item->MeshBits |= MS_HEAVY_DMG;
@@ -855,7 +859,7 @@ namespace TEN::Entities::Creatures::TR5
 		CreatureJoint(item, 1, joint1);
 		CreatureJoint(item, 2, joint2);
 
-		if (item->TestMeshSwapFlags(0x400))
+		if (ArmsRace::IsStatuePartBroken(*item, 10))
 		{
 			auto pos = Vector3i(
 				(GetRandomControl() & 0x1F) - 16,
@@ -864,7 +868,7 @@ namespace TEN::Entities::Creatures::TR5
 			RomanStatueHitEffect(item, pos, 10);
 		}
 
-		if (item->TestMeshSwapFlags(0x10))
+		if (ArmsRace::IsStatuePartBroken(*item, 4))
 		{
 			auto pos = Vector3i(
 				-40,
@@ -873,7 +877,7 @@ namespace TEN::Entities::Creatures::TR5
 			RomanStatueHitEffect(item, pos, 4);
 		}
 
-		if (item->TestMeshSwapFlags(0x100))
+		if (ArmsRace::IsStatuePartBroken(*item, 8))
 		{
 			auto pos = Vector3i(
 				(GetRandomControl() & 0x3F) + 54,

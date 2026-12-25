@@ -16,6 +16,7 @@
 #include "Game/Lara/lara_fire.h"
 #include "Game/Lara/lara_helpers.h"
 #include "Game/Lara/lara_one_gun.h"
+#include "Game/room.h"
 #include "Game/Setup.h"
 #include "Specific/level.h"
 
@@ -60,6 +61,18 @@ namespace TEN::ArmsRace
 			BossItemNumber = NO_VALUE;
 
 		UpdateSecondsLeft();
+	}
+
+	// The level's rooms without a second state belonged to group 0 in the author's engine: a node in such a
+	// room flips that group, and where it is flipped, their walls count as iced too.
+	int GetFlipNumber(int roomNumber)
+	{
+		return std::clamp(g_Level.Rooms[roomNumber].flipNumber, 0, MAX_FLIPMAP - 1);
+	}
+
+	bool IsRoomFlipped(int roomNumber)
+	{
+		return FlipStats[GetFlipNumber(roomNumber)];
 	}
 
 	// The antigravity node halves the pull on the player.

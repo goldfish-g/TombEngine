@@ -81,6 +81,11 @@ namespace TEN::ArmsRace
 	bool IsNodeInTheWay(const ItemInfo& item);
 	bool IsIgnoredByProjectile(const ItemInfo& projectile, const ItemInfo& item);
 
+	// Rooms with two states
+
+	int	 GetFlipNumber(int roomNumber);
+	bool IsRoomFlipped(int roomNumber);
+
 	// Objects
 
 	void CollideElectricWires(ItemInfo& item);
@@ -122,7 +127,8 @@ namespace TEN::ArmsRace
 
 	bool IsStatueBurning(const ItemInfo& item);
 	void InitializeStatue(ItemInfo& item);
-	void BeginStatueUpdate(ItemInfo& item);
+	bool IsStatuePartBroken(ItemInfo& item, int meshIndex);
+	bool BeginStatueUpdate(ItemInfo& item);
 	void EndStatueUpdate(ItemInfo& item, const AI_INFO& ai);
 
 	// Screens

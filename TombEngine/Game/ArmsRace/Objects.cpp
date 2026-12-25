@@ -118,19 +118,15 @@ namespace TEN::ArmsRace
 		case NODE_ICE:
 		{
 			// Ice walls, water and the like are the flipped rooms.
-			int flipNumber = g_Level.Rooms[item.RoomNumber].flipNumber;
-			if (flipNumber < 0 || flipNumber >= MAX_FLIPMAP)
-				break;
-
-			bool isFrozen = FlipStats[flipNumber];
+			bool isFrozen = IsRoomFlipped(item.RoomNumber);
 			if (!isFrozen && weaponType == LaraWeaponType::Uzi)
 			{
-				DoFlipMap(flipNumber);
+				DoFlipMap(GetFlipNumber(item.RoomNumber));
 				Weather.Flash(7, 215, 247, FLASH_SPEED);
 			}
 			else if (isFrozen && weaponType == LaraWeaponType::Crossbow)
 			{
-				DoFlipMap(flipNumber);
+				DoFlipMap(GetFlipNumber(item.RoomNumber));
 				Weather.Flash(242, 161, 22, FLASH_SPEED);
 			}
 			break;
