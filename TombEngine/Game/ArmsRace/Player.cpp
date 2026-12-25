@@ -115,6 +115,22 @@ namespace TEN::ArmsRace
 
 	// Movement
 
+	// The crouch key steps back from the sight, it doesn't crouch.
+	bool IsAimingWithLasersight(const ItemInfo& laraItem)
+	{
+		return (Enabled && GetLaraInfo(laraItem).Control.Look.IsUsingLasersight);
+	}
+
+	// Pulled up onto a slope, the player stands too close to the edge to slide.
+	void PushOntoSlope(ItemInfo& laraItem)
+	{
+		if (!Enabled || laraItem.Animation.AnimNumber != LA_VAULT_TO_STAND_3_STEPS_END)
+			return;
+
+		laraItem.Pose.Position.x += (int)(phd_sin(laraItem.Pose.Orientation.y) * CLICK(1));
+		laraItem.Pose.Position.z += (int)(phd_cos(laraItem.Pose.Orientation.y) * CLICK(1));
+	}
+
 	// A flipped room has its walls iced over, which can't be climbed.
 	static bool IsRoomIced(const ItemInfo& item)
 	{
