@@ -48,6 +48,11 @@ title level). The sources are read from `TombEngine.vcxproj`.
 - **Games with online play** - ask for LuaSocket, whose network part is a Windows DLL.
   `LuaSocketWeb.cpp` answers in its place as it does on a PC without a network, so such
   a game starts for one player if its scripts allow playing without their server.
+- **Text entry on touchscreens** - scripts let the player type by asking for every letter
+  key, which the touch controls do not have. While one does, `pre.js` shows a text field over
+  the game (`#tenWebTextEntry`), which brings up the device's keyboard, and what is typed
+  there reaches the script as key presses (`TextEntryWeb.cpp`). A page that goes fullscreen has
+  to do so with an element that holds the canvas and the field, not the canvas alone.
 - **Videos** - play in `<video>` elements of the page (`Module.tenWebVideo` in
   `pre.js`): the browser decodes them and plays their sound, and the engine copies
   each frame into its video texture on the GPU, scaled down to 2048 pixels at most.

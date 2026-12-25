@@ -187,3 +187,107 @@ Module['tenWebVideo'] = {
     delete this.players[id];
   },
 };
+
+// Text entry for touchscreens (see Specific/Platform/Web/TextEntryWeb.h): while a script
+// asks for text, a field shows over the game. Tapping it brings up the device's keyboard,
+// which a page can't do by itself. What is typed goes to the engine as it is typed, so the
+// game shows it too, and the field goes once the script stops asking.
+// The field sits beside the canvas: a page that goes fullscreen has to do so with an
+// element that holds both. Pages can style it by its id, tenWebTextEntry.
+Module['preRun'].push(function () {
+  var BACKSPACE = -1, CONFIRM = -2, CANCEL = -3; // TypedKey in TextEntryWeb.cpp.
+  var form = null, field, cancel;
+  var entry = 0;
+  var sent = [];
+
+  var type = function (key) { Module['_TENWebTypeKey'](key); };
+
+  // The change since what was sent last: keyboards that swipe or suggest replace whole
+  // words. Characters go one by one, without the accents the engine has no keys for.
+  var update = function () {
+    var text = Array.from(field.value.normalize('NFC'));
+    var same = 0;
+    while (same < text.length && same < sent.length && text[same] === sent[same])
+      same++;
+    for (var i = sent.length; i > same; i--)
+      type(BACKSPACE);
+    for (i = same; i < text.length; i++) {
+      var plain = text[i].replace(/[\u2018\u2019]/, '\'').replace(/[\u201c\u201d]/, '"').replace(/[\u2013\u2014]/, '-');
+      type(plain.normalize('NFD').codePointAt(0));
+    }
+    sent = text;
+  };
+
+  var finish = function (key) {
+    type(key);
+    field.blur(); // Puts the device's keyboard away.
+  };
+
+  var create = function () {
+    var button = 'font:inherit;color:inherit;background:#444;border:0;border-radius:6px;min-width:44px;padding:0 12px';
+    form = document.createElement('form');
+    form.id = 'tenWebTextEntry';
+    form.style.cssText = 'position:fixed;z-index:3;left:50%;top:calc(6px + env(safe-area-inset-top));transform:translateX(-50%);' +
+      'display:flex;gap:6px;width:min(22rem,64vw);height:44px;margin:0;padding:6px;border-radius:10px;' +
+      'font:16px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.75)';
+
+    // Smaller text than 16px makes Safari zoom the page to the field.
+    field = document.createElement('input');
+    field.type = 'text';
+    field.placeholder = 'Tap to type';
+    field.setAttribute('aria-label', 'Text for the game');
+    field.enterKeyHint = 'done';
+    field.autocomplete = 'off';
+    field.setAttribute('autocorrect', 'off');
+    field.spellcheck = false;
+    field.style.cssText = 'flex:1;min-width:0;font:inherit;color:#fff;background:#222;border:1px solid #888;border-radius:6px;padding:0 10px';
+    field.addEventListener('input', update);
+
+    var confirm = document.createElement('button');
+    confirm.textContent = 'OK';
+    confirm.style.cssText = button;
+
+    cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = '\u2715';
+    cancel.setAttribute('aria-label', 'Cancel');
+    cancel.style.cssText = button;
+    cancel.addEventListener('click', function () { finish(CANCEL); });
+
+    form.append(field, confirm, cancel);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      finish(CONFIRM);
+    });
+
+    // The engine reads the page's keys: these are the field's.
+    ['keydown', 'keyup', 'keypress'].forEach(function (name) {
+      form.addEventListener(name, function (event) {
+        event.stopPropagation();
+        // The game's text may hold more than was typed here.
+        if (name === 'keydown' && event.key === 'Backspace' && field.value === '')
+          type(BACKSPACE);
+      });
+    });
+  };
+
+  setInterval(function () {
+    var state = runtimeInitialized ? Module['_TENWebGetTextEntry']() : 0;
+    if (state === 0) {
+      if (form)
+        form.remove();
+      return;
+    }
+
+    if (!form)
+      create();
+    if (entry !== state >> 2) {
+      entry = state >> 2;
+      field.value = '';
+      sent = [];
+    }
+    cancel.hidden = !(state & 2);
+    if (!form.isConnected)
+      (Module['canvas'].parentElement || document.body).append(form);
+  }, 200);
+});

@@ -10,6 +10,7 @@
 #include "Scripting/Internal/TEN/Input/InputDevices.h"
 #include "Scripting/Internal/TEN/Types/Vec2/Vec2.h"
 #include "Specific/Input/Input.h"
+#include "Specific/Platform/Web/TextEntryWeb.h"
 
 using namespace TEN::Input;
 
@@ -30,6 +31,19 @@ namespace TEN::Scripting::Input
 		return true;
 	}
 
+	// For the functions that ask about a key, which in the browser tell when a script wants text typed.
+	static bool IsValidQuery(int actionID)
+	{
+		if (!IsValidAction(actionID))
+			return false;
+
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+		TEN::Platform::NoteAskedKey((ActionID)actionID);
+#endif
+
+		return true;
+	}
+
 	/// Get the analog value of an action key.
 	// Returns either 0 or 1 for digital key mappings (e.g. keyboard or gamepad buttons),
 	// but may return arbitrary values in the range 0 to 1 for analog key mappings
@@ -39,7 +53,7 @@ namespace TEN::Scripting::Input
 	// @treturn float Analog value in the range [0, 1].
 	static float GetAnalogKeyValue(int actionID)
 	{
-		if (!IsValidAction(actionID))
+		if (!IsValidQuery(actionID))
 			return 0.0f;
 
 		return GetActionValue((ActionID)actionID);
@@ -81,7 +95,7 @@ namespace TEN::Scripting::Input
 	// @tparam Input.ActionID actionID Action ID to check.
 	static bool IsKeyHit(int actionID)
 	{
-		if (!IsValidAction(actionID))
+		if (!IsValidQuery(actionID))
 			return false;
 
 		return IsClicked((ActionID)actionID);
@@ -93,7 +107,7 @@ namespace TEN::Scripting::Input
 	// @tparam[opt=0] float delaySec Delay time in seconds before a hold can be registered.
 	static bool IsKeyHeld(int actionID, TypeOrNil<float> delaySec)
 	{
-		if (!IsValidAction(actionID))
+		if (!IsValidQuery(actionID))
 			return false;
 
 		return IsHeld((ActionID)actionID, ValueOr<float>(delaySec, 0.0f));
@@ -107,7 +121,7 @@ namespace TEN::Scripting::Input
 	// @tparam[opt=0] float initialDelaySec Initial delay time in seconds on the first pulse.
 	static bool IsKeyPulsed(int actionID, float delaySec, TypeOrNil<float> initialDelaySec)
 	{
-		if (!IsValidAction(actionID))
+		if (!IsValidQuery(actionID))
 			return false;
 
 		return IsPulsed((ActionID)actionID, delaySec, ValueOr<float>(initialDelaySec, 0.0f));
@@ -119,7 +133,7 @@ namespace TEN::Scripting::Input
 	// @tparam[opt=infinity] float maxDelaySec Max delay time in seconds between hit and release within which a release can be registered.
 	static bool IsKeyReleased(int actionID, TypeOrNil<float> maxDelaySec)
 	{
-		if (!IsValidAction(actionID))
+		if (!IsValidQuery(actionID))
 			return false;
 
 		return IsReleased((ActionID)actionID, ValueOr<float>(maxDelaySec, FLT_MAX));
@@ -179,7 +193,7 @@ namespace TEN::Scripting::Input
 	// @treturn int Time in game frames for which the specified key has been held.
 	static int GetActionTimeActive(int actionID)
 	{
-		if (!IsValidAction(actionID))
+		if (!IsValidQuery(actionID))
 			return false;
 
 		return GetActionTimeActive((ActionID)actionID);
