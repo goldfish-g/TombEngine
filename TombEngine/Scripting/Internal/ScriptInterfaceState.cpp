@@ -13,6 +13,7 @@
 #include "Scripting/Internal/TEN/Sound/SoundHandler.h"
 #include "Scripting/Internal/TEN/Util/Util.h"
 #include "Scripting/Internal/TEN/View/ViewHandler.h"
+#include "Specific/Platform/Web/LuaSocketWeb.h"
 
 constexpr auto DEADLOCK_CHECK_INTERVAL = 500;
 constexpr auto DEADLOCK_HOOK_INSTRUCTION_COUNT = 1000;
@@ -92,6 +93,11 @@ void ScriptInterfaceState::Init(const std::string& assetsDir)
 		sol::lib::table, sol::lib::string, sol::lib::debug);
 
 	SolState.script("package.path=\"" + assetsDir + "Scripts/?.lua\"");
+
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+	TEN::Platform::AddLuaSocketStandIn(SolState);
+#endif
+
 	SolState.set_exception_handler(lua_exception_handler);
 	lua_sethook(SolState, lua_deadlock_handler, LUA_MASKCOUNT, DEADLOCK_HOOK_INSTRUCTION_COUNT);
 
