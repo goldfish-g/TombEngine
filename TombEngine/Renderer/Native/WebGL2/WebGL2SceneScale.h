@@ -24,7 +24,11 @@ namespace TEN::Renderer::Native::WebGL2
     // back at the second late frame. A size that was too much isn't tried again for a minute, then
     // two, up to 16.
     //
-    // Everything but GetScale() and GetSmallestScale() belongs to the browser's main thread.
+    // Where frames come no faster at a smaller size, it goes back, though not to all of the screen's: a scene
+    // that is late at any size leaves a phone less to do with fewer pixels. In a level's first ten seconds a
+    // phone took as long at any size, so it tries again, first after 3 seconds, then after ever longer pauses.
+    //
+    // Everything but GetScale(), GetSmallestScale() and StartLevel() belongs to the browser's main thread.
     class SceneScaleControl
     {
     private:
@@ -46,6 +50,7 @@ namespace TEN::Renderer::Native::WebGL2
         float			   _fixedScale	  = 0.0f; // Set by a page that measures; 0: none.
         float			   _chosenScale	  = 1.0f;
         float			   _heldScale	  = 1.0f; // The last one without trouble for a while.
+        std::atomic<bool>  _isLevelNew	  = false;
 
         // The display.
         std::vector<double> _refreshes		 = {};
@@ -72,7 +77,7 @@ namespace TEN::Renderer::Native::WebGL2
         double			  _lastPoll		 = 0.0;
 
         // Changes.
-        double _startedAt	   = 0.0; // The level, or whatever came after a longer pause.
+        double _startedAt	   = 0.0; // The level's first scene, or whatever came after a longer pause.
         double _changedAt	   = 0.0;
         float  _scaleBefore	   = 1.0f;
         bool   _isTryingLarger = false;
@@ -84,10 +89,15 @@ namespace TEN::Renderer::Native::WebGL2
         double _intervalToGain = 0.0;	// and how long a frame and the chip took then.
         double _chipTimeToGain = 0.0;
         double _noSmallerBefore = 0.0;
-        double _noGainPause		= 0.0;
+        double _noGainPause		= 0.0;	// The next one's.
+        bool   _isCheckingLarger = false; // Whether the smaller one still brings something:
+        double _intervalBefore	 = 0.0;	  // how long a frame took there.
+        double _noCheckBefore	 = 0.0;
+        double _checkPause		 = 0.0;	  // The next one's.
 
         void SetScale(float scale, double now, const char* reason);
         void SetLimit(float scale, double now);
+        void PauseSmaller(double now);
         void GiveUpGain(double now);
         float GetFittingScale(double chipTime, double frameTime) const;
         void Reset(double now, double settleTime);
@@ -122,6 +132,10 @@ namespace TEN::Renderer::Native::WebGL2
 
         // The time a frame may take where the settings ask for fewer than 60 a second.
         void SetFrameTime(double milliseconds) { _frameTime = milliseconds; }
+
+        // The next scene drawn is a new level's. A loading screen and a video show frames as well, so that
+        // the frames alone don't tell.
+        void StartLevel() { _isLevelNew = true; }
 
         // Called by the commands of a frame that draws the scene.
         void OnSceneDrawn(float scale);

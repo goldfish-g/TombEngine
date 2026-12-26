@@ -160,10 +160,11 @@ namespace TEN::Renderer::Graphics
 
 		// The share of the screen's width and height to draw the 3D scene at, below 1 where the device
 		// draws fewer pixels to keep up with the display, and the smallest share it ever asks for.
-		// The renderer tells the one it draws a scene at.
+		// The renderer tells the one it draws a scene at, and when a level was loaded.
 		virtual float GetSceneScale() { return 1.0f; }
 		virtual float GetSmallestSceneScale() { return 1.0f; }
 		virtual void SetDrawnSceneScale(float scale) {}
+		virtual void OnLevelLoaded() {}
 
 		// Has a surface read as if it were of that size, which its first pixels are, for a scene of
 		// fewer pixels. Viewports keep what is drawn to it to that part. Not on Direct3D 11 here.

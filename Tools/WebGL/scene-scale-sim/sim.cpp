@@ -22,6 +22,8 @@ struct Case {
   double Seconds = 300; double Hiccups = 0; // Hiccups: share of frames in which a script holds up the page.
   double Start = 0;                         // More ms in a level's first two seconds, whatever the size: shaders used for the first time.
   double Shared = 0;                        // Something else uses the chip a third of the time: this share more for a frame then.
+  double Before = 0;                        // Seconds of videos and loading before the level, the first two without a frame.
+  double Halved = 0;                        // The level's first seconds, in which the browser asks for every second frame only.
 };
 static void Run(const Case& c)
 {
@@ -32,10 +34,13 @@ static void Run(const Case& c)
   std::deque<double> inChip; double ready = 0, drawn = 1, interval = 1000 / 60.0, lastShown = 0, clock = 1; int coming = 0; float target = 1; int late = 0, lateFrom = 0; double recorded = 0;
   std::mt19937 others(Seed); double othersUntil = 0; bool isShared = false;
   double refresh = 1000 / c.Refresh, sum = 0; int frames = 0; std::string row;
-  std::vector<double> worst; double printed = 0;
+  std::vector<double> worst; double printed = 0; bool hasLevel = false;
   for (long tick = 1; tick * refresh < c.Seconds * 1000; tick++) {
     double t = tick * refresh;
     bool held = U(rng) < c.Hiccups;
+    double level = t - c.Before * 1000;
+    if (level >= 0 && level < c.Halved * 1000 && tick % 2) continue;
+    if (level >= 0 && !hasLevel) { hasLevel = true; control.StartLevel(); }
     if (t - printed >= 10000) { char b[40]; snprintf(b, 40, "%d@%.0f ", (int)std::lround(frames / (t - printed) * 1000), drawn * 100); row += b; frames = 0; printed = t; }
     while (!held && !Timers.empty() && Timers.begin()->first <= t) { auto it = Timers.begin(); Now = it->first; auto f = it->second; Timers.erase(it); f.first(f.second); }
     Now = t + U(rng) * 6; // The browser calls later, by more or less.
@@ -44,15 +49,21 @@ static void Run(const Case& c)
     if (inChip.size() >= 2) continue; // The browser waits for the chip.
     double wasReady = ready;
     bool has = Now >= ready && Now - lastShown >= 1000 / 60.0 - refresh / 2;
+    if (level < 0) {
+      has = has && (lastShown == 0 || t > 2000);
+      if (has) { lastShown = Now; LastGpuEnd = std::max(LastGpuEnd, Now) + 2; inChip.push_back(LastGpuEnd); }
+      control.OnRefresh(Now, t, has, wasReady);
+      continue;
+    }
     if (has) {
       // The frame after next is the first of a new size.
       if (control.GetScale() != target) { target = control.GetScale(); coming = 2; }
       if (coming > 0 && --coming == 0) drawn = target;
       control.OnSceneDrawn((float)drawn);
-      double cost = (c.Fixed + c.Pixels * drawn * drawn) * c.Slower(t / 1000) + (t < 2000 ? c.Start : 0.0);
+      double cost = (c.Fixed + c.Pixels * drawn * drawn) * c.Slower(level / 1000) + (level < 2000 ? c.Start : 0.0);
       if (t >= othersUntil) { isShared = others() % 3 == 0; othersUntil = t + 300 + others() % 900; }
       if (isShared) cost *= 1 + c.Shared;
-      if (Now - lastShown > 25 && lastShown > 0) { late++; lateFrom += t > 10000 ? 1 : 0; }
+      if (Now - lastShown > 25 && lastShown > 0) { late++; lateFrom += level > 10000 ? 1 : 0; }
       interval = interval * 0.95 + (Now - lastShown) * 0.05; lastShown = Now;
       double wanted = c.Lazy ? std::max(1.0, 0.85 * interval / cost) : 1.0;
       clock = clock * 0.97 + std::min(wanted, 3.0) * 0.03;
@@ -100,5 +111,11 @@ int main(int argc, char** argv)
   Run({ "Scripts hold up 8 % of the frames", 3, 9, 6, one, 60, true, 300, 0.08 });
   Run({ "Idol of Creation, scripts hold up 3 %", 6, 21, 8, one, 60, true, 300, 0.03 });
   Run({ "A display that saves power (30 Hz), 8 ms", 2, 6, 6, one, 30 });
+  // The phone run of 2026-12-26, 13:44: 33 ms at any size for ten seconds, then 21.4 at the screen's size, and 24.4 after a minute.
+  // How its time divides isn't known, so once each way.
+  auto recorded = [](double s) { return 1 + 0.14 * std::clamp((s - 20) / 40, 0.0, 1.0); };
+  Run({ "Phone, recorded: Postcard from Malta (21.4 ms), if most goes by its pixels", 6.4, 15, 11.5, recorded, 60, true, 300, 0, 0, 0, 7.5, 10 });
+  Run({ "the same, if most of it goes by its draws", 18, 3.4, 11.5, recorded, 60, true, 300, 0, 0, 0, 7.5, 10 });
+  Run({ "the same, if all of it goes by its draws", 21.4, 0, 11.5, recorded, 60, true, 600, 0, 0, 0, 7.5, 10 });
   Run({ "On the edge (15.6 ms at 85 %)", 4, 16, 6, [](double s) { return 1 + 0.06 * std::sin(s / 7); }, 60, true, 900 });
 }
