@@ -902,6 +902,7 @@ namespace TEN::Renderer
 			}
 		}
 
+		_graphicsDevice->OnLevelLoaded();
 		return true;
 	}
 
