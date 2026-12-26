@@ -29,7 +29,8 @@ namespace TEN::Gui
 		Statistics,
 		Examine,
 		Load,
-		Save
+		Save,
+		GameOver // Arms Race only.
 	};
 
 	enum class InventoryResult
@@ -89,7 +90,8 @@ namespace TEN::Gui
 		QuickActions,
 		MenuActions,
 		OtherSettings,
-		TouchSettings
+		TouchSettings,
+		Language // Arms Race only.
 	};
 
 	struct MenuOption
@@ -128,11 +130,14 @@ namespace TEN::Gui
 
 	class GuiController
 	{
-	private:
+	public:
 		// Input inquirers
+		void UpdateInput();
 		bool GuiIsPulsed(ActionID actionID) const;
 		bool GuiIsSelected(bool onClicked = true) const;
 		bool GuiIsDeselected() const;
+
+	private:
 		bool CanSelect() const;
 		bool CanDeselect() const;
 

@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Game/control/control.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/control/flipeffect.h"
@@ -243,6 +244,7 @@ GameStatus GamePhase(bool insideMenu)
 
 	// Update HUD.
 	g_Hud.Update(*LaraItem);
+	ArmsRace::Update();
 	g_DrawItems.Update();
 	UpdateFadeScreenAndCinematicBars();
 
@@ -576,6 +578,7 @@ void CleanUp()
 	// Clear HUD.
 	g_Hud.Clear();
 	g_DrawItems.Clear();
+	ArmsRace::Reset();
 
 	// Clear soundtrack masks.
 	ClearSoundTrackMasks();
@@ -643,7 +646,7 @@ void InitializeScripting(int levelIndex, bool loadGame)
 
 	// Play default background music.
 	if (!loadGame)
-		PlaySoundTrack(level.GetAmbientTrack(), SoundTrackType::BGM, 0, SOUND_XFADETIME_LEVELJUMP);
+		PlaySoundTrack(level.GetAmbientTrack(), ArmsRace::GetAmbientTrackType(levelIndex == 0), 0, SOUND_XFADETIME_LEVELJUMP);
 }
 
 void DeInitializeScripting(int levelIndex, GameStatus reason)
@@ -839,7 +842,7 @@ GameStatus HandleMenuCalls(bool isTitle)
 	bool inventoryEnabled = g_GameFlow->GetSettings()->Gameplay.EnableInventory;
 	
 	bool doLoad      = IsClicked(In::Load) || 
-					   (!IsClicked(In::Inventory) && !NoAction() && SaveGame::IsLoadGamePossible() && Lara.Control.Count.Death > DEATH_INPUT_TIMEOUT);
+					   (!IsClicked(In::Inventory) && !NoAction() && SaveGame::IsLoadGamePossible() && Lara.Control.Count.Death > DEATH_INPUT_TIMEOUT && !ArmsRace::Enabled);
 	bool doSave      = IsClicked(In::Save) && playerAlive;
 	bool doPause     = IsClicked(In::Pause) && playerAlive;
 	bool doInventory = (IsClicked(In::Inventory) || g_Gui.GetEnterInventory() != NO_VALUE) && playerAlive;
@@ -883,6 +886,9 @@ GameStatus HandleGlobalInputEvents(bool isTitle)
 {
 	if (isTitle)
 		return GameStatus::Normal;
+
+	if (ArmsRace::HasEndScreen())
+		return ArmsRace::RunEndScreen();
 
 	// Check if player dead.
 	if (Lara.Control.Count.Death > DEATH_NO_INPUT_TIMEOUT ||

@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Game/Hud/Hud.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/control/control.h"
 #include "Game/Hud/PickupSummary.h"
@@ -34,6 +35,8 @@ namespace TEN::Hud
 
 	void HudController::Draw2D(const ItemInfo& playerItem) const
 	{
+		ArmsRace::DrawHud(CanDrawHud());
+
 		if (!CanDrawHud())
 			return;
 

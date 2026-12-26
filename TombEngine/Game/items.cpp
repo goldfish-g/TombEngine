@@ -2,6 +2,7 @@
 #include "Game/items.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/floordata.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Point.h"
@@ -745,6 +746,9 @@ void UpdateAllItems()
 			continue;
 
 		if (g_GameFlow->LastFreezeMode != FreezeMode::None && !Objects[item.ObjectNumber].AlwaysActive)
+			continue;
+
+		if (ArmsRace::SkipFrozenItem(item))
 			continue;
 
 		if (item.AfterDeath <= ITEM_DEATH_TIMEOUT)

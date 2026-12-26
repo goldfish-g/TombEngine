@@ -1,5 +1,6 @@
 #include "framework.h"
 #include "Scripting/Internal/TEN/Strings/StringsHandler.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Scripting/Internal/ScriptAssert.h"
 #include "Scripting/Internal/TEN/Flow/FlowHandler.h"
 #include "Renderer/RendererEnums.h"
@@ -121,7 +122,7 @@ void StringsHandler::ProcessDisplayStrings(float deltaTime)
 		{
 			if ((!endOfLife || str._isInfinite) && str._owner == g_GameFlow->CurrentFreezeMode)
 			{
-				auto cstr = str._isTranslated ? g_GameFlow->GetString(str._key.c_str()) : str._key;
+				auto cstr = (str._isTranslated || ArmsRace::Enabled) ? g_GameFlow->GetString(str._key.c_str()) : str._key;
 				int flags = 0;
 
 				if (str._flags[(size_t)DisplayStringOptions::Center])

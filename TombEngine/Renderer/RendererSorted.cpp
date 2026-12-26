@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <unordered_map>
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/effects/hair.h"
 #include "Objects/game_object_ids.h"
 #include "Renderer/RenderView.h"
@@ -819,7 +820,7 @@ namespace TEN::Renderer
 			_stRoom.AmbientColor = Vector3(objectInfo->Room->AmbientLight.x, objectInfo->Room->AmbientLight.y, objectInfo->Room->AmbientLight.z);
 			BindRoomLights(view.LightsToDraw);
 			_stRoom.NumRoomDecals = 0; // Don't draw decals on sorted faces to avoid slowdowns.
-			_stRoom.Water = (nativeRoom->flags & ENV_FLAG_WATER) != 0 ? 1 : 0;
+			_stRoom.Water = ArmsRace::IsWaterDrawn(nativeRoom->flags) ? 1 : 0;
 			UpdateConstantBuffer(&_stRoom, _cbRoom.get());
 
 			_lastSortedRoomNumber = objectInfo->Room->RoomNumber;

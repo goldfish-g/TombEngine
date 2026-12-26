@@ -2,6 +2,7 @@
 #include "Objects/TR2/Entity/tr2_worker_flamethrower.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/control/box.h"
 #include "Game/control/control.h"
@@ -81,6 +82,8 @@ namespace TEN::Entities::Creatures::TR2
 		}
 		else
 		{
+			ArmsRace::SetBoss(*item, false);
+
 			if (item->Animation.ActiveState != WORKER_FLAME_STATE_ATTACK && item->Animation.ActiveState != WORKER_FLAME_STATE_WALK_FORWARD_ATTACK)
 			{
 				SpawnDynamicLight(pos.x, pos.y, pos.z, (GetRandomControl() & 4) + 10, (GetRandomControl() & 7) + 128, (GetRandomControl() & 7) + 64, GetRandomControl() & 7);

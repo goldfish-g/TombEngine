@@ -147,6 +147,11 @@ namespace TEN::Renderer
 		g_LoadingBar = new RendererHudBar(_graphicsDevice.get(), LOADING_BAR_POS, LOADING_BAR_VERT_POS, RendererHudBar::SIZE_DEFAULT, 1, LOADING_BAR_COLORS);
 	}
 
+	std::unique_ptr<RendererHudBar> Renderer::CreateHudBar(const Vector2& pos, const Vector2& verticalPos, const Vector2& size, const std::array<Vector4, RendererHudBar::COLOR_COUNT>& colors)
+	{
+		return std::make_unique<RendererHudBar>(_graphicsDevice.get(), pos, verticalPos, size, 1, colors);
+	}
+
 	void Renderer::DrawBar(float percent, const RendererHudBar& bar, GAME_OBJECT_ID textureSlot, int frame, bool isPoisoned)
 	{
 		if (!CheckIfSlotExists(ID_BAR_BORDER_GRAPHICS, "Bar rendering"))

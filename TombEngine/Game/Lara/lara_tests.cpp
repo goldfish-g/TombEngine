@@ -3,6 +3,7 @@
 
 #include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_item.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Point.h"
@@ -1419,7 +1420,7 @@ std::optional<VaultTestResult> TestLaraLedgeAutoJump(ItemInfo* item, CollisionIn
 
 	VaultTestSetup testSetup
 	{
-		int(-CLICK(3.5f)), int(-CLICK(7.5f)),
+		int(-CLICK(3.5f)), int(-CLICK(7.5f) * (ArmsRace::AntiGravTimer > 0 ? 2 : 1)),
 		int(CLICK(0.1f)) /* TODO: Is this enough hand room?*/, -MAX_HEIGHT,
 		int(CLICK(0.1f)),
 		false

@@ -3,6 +3,7 @@
 
 #include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/Los.h"
 #include "Game/collision/sphere.h"
@@ -423,7 +424,7 @@ GameVector GetTargetPoint(ItemInfo& targetEntity)
 
 	return GameVector(
 		targetEntity.Pose.Position.x + ((center.x * cosY) + (center.z * sinY)),
-		targetEntity.Pose.Position.y + center.y,
+		targetEntity.Pose.Position.y + center.y + ArmsRace::GetTargetHeightOffset(targetEntity),
 		targetEntity.Pose.Position.z + ((center.z * cosY) - (center.x * sinY)),
 		targetEntity.RoomNumber);
 }
@@ -798,14 +799,15 @@ void HandleWeapon(ItemInfo& laraItem)
 		}
 
 		if (Camera.type != CameraType::Look &&
-			Camera.type != CameraType::Heavy)
+			Camera.type != CameraType::Heavy &&
+			!(ArmsRace::Enabled && Camera.type == CameraType::Fixed))
 		{
 			Camera.type = CameraType::Combat;
 		}
 
 		if (IsHeld(In::Action) && !player.Control.Look.IsUsingLasersight)
 		{
-			if (!GetAmmo(player, player.Control.Weapon.GunType))
+			if (!GetAmmo(player, player.Control.Weapon.GunType) && !ArmsRace::IsFreeShot(laraItem))
 			{
 				bool hasPistols = (player.Weapons[(int)LaraWeaponType::Pistol].Present && Objects[ID_PISTOLS_ITEM].loaded && GetAmmo(player, LaraWeaponType::Pistol));
 				player.Control.Weapon.RequestGunType = hasPistols ? LaraWeaponType::Pistol : LaraWeaponType::None;
@@ -899,11 +901,12 @@ FireWeaponType FireWeapon(LaraWeaponType weaponType, ItemInfo* targetEntity, Ite
 {
 	auto& player = *GetLaraInfo(&laraItem);
 	auto& ammo = GetAmmo(player, weaponType);
+	bool isFreeShot = ArmsRace::IsFreeShot(laraItem);
 
-	if (ammo.GetCount() == 0 && !ammo.HasInfinite())
+	if (ammo.GetCount() == 0 && !ammo.HasInfinite() && !isFreeShot)
 		return FireWeaponType::NoAmmo;
 
-	if (!ammo.HasInfinite())
+	if (!ammo.HasInfinite() && !isFreeShot)
 		ammo--;
 
 	const auto& weapon = GetWeaponInfo(weaponType);
@@ -977,6 +980,7 @@ FireWeaponType FireWeapon(LaraWeaponType weaponType, ItemInfo* targetEntity, Ite
 		if (!GetTargetOnLOS(&vOrigin, &vTarget))
 			HitTarget(&laraItem, targetEntity, &vTarget, weapon.Damage, false, closestJointIndex);
 
+		ArmsRace::HandleWeaponHit(weaponType, *targetEntity);
 		return FireWeaponType::PossibleHit;
 	}
 }
@@ -1076,6 +1080,9 @@ void FindNewTarget(ItemInfo& laraItem, const WeaponInfo& weaponInfo)
 		if (item.HitPoints <= 0)
 			continue;
 
+		if (!ArmsRace::CanTargetCreature(item, player.Control.Weapon.GunType))
+			continue;
+
 		// Offset target position to the same height as muzzle.
 		Vector3 pos = item.Pose.Position.ToVector3();
 		pos.y += muzzleOffset;
@@ -1116,6 +1123,8 @@ void FindNewTarget(ItemInfo& laraItem, const WeaponInfo& weaponInfo)
 			}
 		}
 	}
+
+	ArmsRace::FindObjectTargets(laraItem, weaponInfo, origin, targetCount, closestEntityPtr, closestDistance, closestHeadingAngle);
 
 	player.TargetList[targetCount] = nullptr;
 	if (player.TargetList[0] == nullptr)
@@ -1259,6 +1268,9 @@ void LaraTargetInfo(ItemInfo& laraItem, const WeaponInfo& weaponInfo)
 void HitTarget(ItemInfo* laraItem, ItemInfo* targetEntity, GameVector* hitPos, int damage, bool isExplosive, int bestJointIndex)
 {
 	const auto& object = Objects[targetEntity->ObjectNumber];
+
+	if (ArmsRace::Enabled && !targetEntity->IsCreature())
+		return;
 
 	targetEntity->HitStatus = true;
 	if (targetEntity->IsCreature())

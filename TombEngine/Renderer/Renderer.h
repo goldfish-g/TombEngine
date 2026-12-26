@@ -393,6 +393,7 @@ namespace TEN::Renderer
 		void GetVisibleRooms(short from, short to, Vector4 viewPort, bool water, int count, bool onlyRooms, RenderView& renderView);
 		void CollectMirrors(RenderView& renderView);
 		void CollectRooms(RenderView& renderView, bool onlyRooms);
+		void CollectRoom(int roomNumber, RenderView& renderView, bool onlyRooms);
 		void CollectItems(short roomNumber, RenderView& renderView);
 		void CollectStatics(short roomNumber, RenderView& renderView);
 		void CollectLights(const Vector3& pos, float radius, int roomNumber, int prevRoomNumber, bool prioritizeShadowLight, bool useCachedRoomLights, std::vector<RendererLightNode>* roomsLights, std::vector<RendererLight*>* outputLights);
@@ -762,6 +763,8 @@ namespace TEN::Renderer
 
 		RendererMesh* GetRendererMeshFromTrMesh(RendererObject* obj, MESH* meshPtr, short boneIndex, int isJoints, int isHairs, int* lastVertex, int* lastIndex);
 		void DrawBar(float percent, const RendererHudBar& bar, GAME_OBJECT_ID textureSlot, int frame, bool poison);
+		std::unique_ptr<RendererHudBar> CreateHudBar(const Vector2& pos, const Vector2& verticalPos, const Vector2& size, const std::array<Vector4, RendererHudBar::COLOR_COUNT>& colors);
+		void SetLogo(const char* path);
 		void Create();
 		void Initialize(const std::string& gameDir, int w, int h, bool windowed);
 		void ReloadShaders(bool recompileAAShaders = false);
@@ -801,6 +804,7 @@ namespace TEN::Renderer
 
 		void AddLine2D(const Vector2& origin, const Vector2& target, const Color& color, RendererDebugPage page = RendererDebugPage::None);
 
+		void AddLine3D(const Vector3& origin, const Vector3& target, const Color& color);
 		void AddDebugLine(const Vector3& origin, const Vector3& target, const Color& color, RendererDebugPage page = RendererDebugPage::None);
 		void AddDebugTriangle(const Vector3& vertex0, const Vector3& vertex1, const Vector3& vertex2, const Color& color, RendererDebugPage page = RendererDebugPage::None);
 		void AddDebugTarget(const Vector3& center, const Quaternion& orient, float radius, const Color& color, RendererDebugPage page = RendererDebugPage::None);

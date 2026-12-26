@@ -2,6 +2,7 @@
 #include "Game/people.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/Los.h"
 #include "Game/collision/Point.h"
 #include "Game/effects/effects.h"
@@ -27,13 +28,15 @@ bool ShotLara(ItemInfo* item, AI_INFO* AI, const CreatureBiteInfo& gun, short ex
 	bool hasHit = false;
 	bool isTargetable = false;
 
-	if (AI->distance <= SQUARE(MAX_VISIBILITY_DISTANCE) && Targetable(item, AI))
+	const int maxDistance = MAX_VISIBILITY_DISTANCE * ArmsRace::GetVisibilityMultiplier();
+
+	if (AI->distance <= SQUARE(maxDistance) && Targetable(item, AI))
 	{
-		int distance = phd_sin(AI->enemyFacing) * enemy->Animation.Velocity.z * pow(MAX_VISIBILITY_DISTANCE, 2) / 300;
+		int distance = phd_sin(AI->enemyFacing) * enemy->Animation.Velocity.z * pow(maxDistance, 2) / 300;
 		distance = SQUARE(distance) + AI->distance;
-		if (distance <= SQUARE(MAX_VISIBILITY_DISTANCE))
+		if (distance <= SQUARE(maxDistance))
 		{
-			int random = (SQUARE(MAX_VISIBILITY_DISTANCE) - AI->distance) / (SQUARE(MAX_VISIBILITY_DISTANCE) / 0x5000) + 8192;
+			int random = (SQUARE(maxDistance) - AI->distance) / (SQUARE(maxDistance) / 0x5000) + 8192;
 			hasHit = GetRandomControl() < random;
 		}
 		else
@@ -57,6 +60,7 @@ bool ShotLara(ItemInfo* item, AI_INFO* AI, const CreatureBiteInfo& gun, short ex
 			{
 				DoDamage(enemy, damage);
 				CreatureEffect(item, gun, &GunHit);
+				ArmsRace::HandlePlayerShot(*item);
 			}
 			else if (isTargetable)
 				CreatureEffect(item, gun, &GunMiss);
@@ -64,7 +68,7 @@ bool ShotLara(ItemInfo* item, AI_INFO* AI, const CreatureBiteInfo& gun, short ex
 		else
 		{
 			CreatureEffect(item, gun, &GunShot);
-			if (hasHit)
+			if (hasHit && !ArmsRace::TeleportToNode(*item, *enemy))
 			{
 				DoDamage(enemy, (int)std::ceil((float)damage / ENEMY_SHOT_DAMAGE_DIVIDER));
 
@@ -113,7 +117,7 @@ short GunShot(int x, int y, int z, short velocity, short yRot, short roomNumber)
 bool Targetable(ItemInfo* item, AI_INFO* ai)
 {
 	// Discard if entity is not a creature (only creatures can use Targetable()) or if the target is not visible.
-	if (!item->IsCreature() || !ai->ahead || ai->distance >= SQUARE(MAX_VISIBILITY_DISTANCE))
+	if (!item->IsCreature() || !ai->ahead || ai->distance >= SQUARE(MAX_VISIBILITY_DISTANCE * ArmsRace::GetVisibilityMultiplier()))
 		return false;
 
 	auto* creature = GetCreatureInfo(item);
@@ -156,12 +160,15 @@ bool Targetable(ItemInfo* item, AI_INFO* ai)
 	// Restore collidability.
 	item->Collidable = collidable;
 
+	if (ArmsRace::Enabled)
+		return !collidedWithRooms;
+
 	return (!collidedWithRooms && !collidedWithItems && !collidedWithStatics);
 }
 
 bool TargetVisible(ItemInfo* item, AI_INFO* ai, float maxAngleInDegrees)
 {
-	if (!item->IsCreature() || ai->distance >= SQUARE(MAX_VISIBILITY_DISTANCE))
+	if (!item->IsCreature() || ai->distance >= SQUARE(MAX_VISIBILITY_DISTANCE * ArmsRace::GetVisibilityMultiplier()))
 		return false;
 
 	// Check just in case.

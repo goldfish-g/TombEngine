@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Game/Lara/lara_hang.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/collide_item.h"
@@ -202,7 +203,7 @@ void lara_col_hang(ItemInfo* item, CollisionInfo* coll)
 		{
 			if (TestLaraClimbIdle(item, coll))
 				item->Animation.TargetState = LS_LADDER_IDLE;
-			else if (TestLastFrame(*item))
+			else if (TestLastFrame(*item) && !ArmsRace::TryLadderToMonkeySwing(*item))
 				SetAnimation(item, LA_LADDER_SHIMMY_DOWN);
 		}
 	}

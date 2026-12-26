@@ -35,6 +35,7 @@
 #include <queue>
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Los.h"
@@ -1529,10 +1530,14 @@ void CreatureDie(int itemNumber, bool doExplosion, int flags)
 	item.HitPoints = NOT_TARGETABLE;
 	item.Collidable = false;
 
-	if (doExplosion)
+	if (doExplosion && !(ArmsRace::Enabled && item.ObjectNumber == ID_HORSEMAN))
 	{
 		ExplodingDeath(itemNumber, flags);
 		KillItem(itemNumber);
+	}
+	else if (ArmsRace::Enabled)
+	{
+		item.AfterDeath++; // Every enemy disappears after a while.
 	}
 	else
 	{

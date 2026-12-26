@@ -291,7 +291,7 @@ constexpr auto MAX_SPARKS_SMOKE = 32;
 constexpr auto MAX_SPARKS_BLOOD = 32;
 constexpr auto MAX_GUNFLASH = 4;
 constexpr auto MAX_GUNSHELL = 24;
-constexpr auto MAX_SHOCKWAVE = 16;
+constexpr auto MAX_SHOCKWAVE = 25; // The last 9 are for Arms Race only.
 
 extern FIRE_SPARKS FireSparks[MAX_SPARKS_FIRE];
 extern SMOKE_SPARKS SmokeSparks[MAX_SPARKS_SMOKE];

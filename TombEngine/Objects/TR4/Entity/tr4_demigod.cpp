@@ -2,6 +2,7 @@
 #include "Objects/TR4/Entity/tr4_demigod.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/control/box.h"
 #include "Game/control/control.h"
@@ -206,7 +207,7 @@ namespace TEN::Entities::TR4
 			fx.RoomNumber = roomNumber;
 			fxInfo.Counter = 2 * GetRandomControl() + -ANGLE(180.0f);
 			fxInfo.Flag1 = flags;
-			fx.Animation.Velocity.z = (GetRandomControl() & 0x1F) + 96;
+			fx.Animation.Velocity.z = (GetRandomControl() & 0x1F) + (96 * ArmsRace::GetDemigodMissileSpeedMultiplier());
 			fx.ObjectNumber = ID_ENERGY_BUBBLES;
 			fx.Model.MeshIndex = { (int)Objects[ID_ENERGY_BUBBLES].meshIndex + ((flags >= 4) ? flags - 1 : flags) };
 		}
@@ -226,7 +227,7 @@ namespace TEN::Entities::TR4
 				auto target = GetJointPosition(item, 16, Vector3i(-900, 96, 0));
 				auto orient = Geometry::GetOrientToPoint(origin.ToVector3(), target.ToVector3());
 
-				auto pose = Pose(origin, orient);
+				auto pose = ArmsRace::GetDemigodMissilePose(*item, Pose(origin, orient));
 				if (item->ObjectNumber == ID_DEMIGOD3)
 					TriggerDemigodMissile(pose, item->RoomNumber, 3);
 				else
@@ -235,13 +236,13 @@ namespace TEN::Entities::TR4
 		}
 		else if (animNumber == DEMIGOD3_ANIM_SINGLE_PROJECTILE_ATTACK)
 		{
-			if (item->Animation.FrameNumber == 0)
+			if (ArmsRace::IsDemigodShotFrame(*item))
 			{
 				auto pos1 = GetJointPosition(item,  16, Vector3i(-544, 96, 0));
 				auto pos2 = GetJointPosition(item, 16, Vector3i(-900, 96, 0));
 				auto orient = Geometry::GetOrientToPoint(pos1.ToVector3(), pos2.ToVector3());
 
-				auto pose = Pose(pos1, orient);
+				auto pose = ArmsRace::GetDemigodMissilePose(*item, Pose(pos1, orient));
 				if (item->ObjectNumber == ID_DEMIGOD3)
 					TriggerDemigodMissile(pose, item->RoomNumber, 3);
 				else
@@ -269,7 +270,7 @@ namespace TEN::Entities::TR4
 				}
 
 				auto orient = Geometry::GetOrientToPoint(pos1.ToVector3(), pos2.ToVector3());
-				auto pose = Pose(pos1, orient);
+				auto pose = ArmsRace::GetDemigodMissilePose(*item, Pose(pos1, orient));
 				TriggerDemigodMissile(pose, item->RoomNumber, 4);
 			}
 		}
@@ -376,6 +377,8 @@ namespace TEN::Entities::TR4
 		}
 		else
 		{
+			ArmsRace::SetBoss(*item, true);
+
 			if (item->AIBits)
 				GetAITarget(creature);
 

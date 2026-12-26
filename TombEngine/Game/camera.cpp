@@ -2,6 +2,7 @@
 #include "Game/camera.h"
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Point.h"
 #include "Game/control/los.h"
@@ -956,6 +957,11 @@ void FixedCamera(ItemInfo* item)
 	GameVector origin, target;
 	if (UseForcedFixedCamera)
 		origin = ForcedFixedCamera;
+	else if (ArmsRace::Enabled && Camera.number == NO_VALUE)
+	{
+		Camera.type = CameraType::Chase;
+		return;
+	}
 	else
 	{
 		auto* camera = &g_Level.Cameras[Camera.number];
@@ -1008,9 +1014,10 @@ void BinocularCamera(ItemInfo* item)
 	Camera.pos.z = z;
 	Camera.pos.RoomNumber = pointColl.GetRoomNumber();
 
-	float l = BLOCK(20.25f) * phd_cos(player.Control.Look.Orientation.x);
+	const float range = BLOCK(20.25f) * (ArmsRace::Enabled ? 2 : 1);
+	float l = range * phd_cos(player.Control.Look.Orientation.x);
 	float tx = x + l * phd_sin(item->Pose.Orientation.y + player.Control.Look.Orientation.y);
-	float ty = y - BLOCK(20.25f) * phd_sin(player.Control.Look.Orientation.x);
+	float ty = y - range * phd_sin(player.Control.Look.Orientation.x);
 	float tz = z + l * phd_cos(item->Pose.Orientation.y + player.Control.Look.Orientation.y);
 
 	if (Camera.oldType == CameraType::Fixed)
@@ -1355,7 +1362,9 @@ void CalculateCamera(const CollisionInfo& coll)
 	if (CalculateDeathCamera(*LaraItem))
 		return;
 
-	if (Camera.type != CameraType::Heavy || Camera.timer == NO_VALUE)
+	// Arms Race keeps fixed cameras until their time is up, too.
+	bool isKeepingCamera = (Camera.type == CameraType::Heavy || (ArmsRace::Enabled && Camera.type == CameraType::Fixed));
+	if (!isKeepingCamera || Camera.timer == NO_VALUE)
 	{
 		Camera.type = CameraType::Chase;
 		Camera.speed = 10;

@@ -1,6 +1,7 @@
 #include "framework.h"
 #include "Game/Animation/Animation.h"
 
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/control/box.h"
@@ -294,7 +295,7 @@ namespace TEN::Animation
 				{
 					if (item.Animation.ActiveState != LS_FLY_CHEAT)
 					{
-						item.Animation.Velocity.y += GetEffectiveGravity(item.Animation.Velocity.y);
+						item.Animation.Velocity.y += GetEffectiveGravity(item.Animation.Velocity.y) * ArmsRace::GetGravityMultiplier(item.Animation.Velocity.y);
 						item.Pose.Position.y += item.Animation.Velocity.y;
 					}
 				}

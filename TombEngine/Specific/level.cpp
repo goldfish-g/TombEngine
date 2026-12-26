@@ -8,6 +8,7 @@
 #include <lz4.h>
 
 #include "Game/Animation/Animation.h"
+#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/control/box.h"
 #include "Game/control/control.h"
 #include "Game/control/volume.h"
@@ -1678,6 +1679,7 @@ bool LoadLevel(const std::string& path, bool partial)
 		GetCarriedItems();
 		GetAIPickups();
 		g_GameScriptEntities->AssignPlayer();
+		ArmsRace::InitializeLevel();
 		UpdateProgress(90, partial);
 
 		if (!partial)
@@ -1907,7 +1909,7 @@ bool LoadLevelFile(int levelIndex)
 						levelIndex == CurrentLevel && timestamp == LastLevelTimestamp && levelPath == LastLevelFilePath);
 
 	// If fast reload is in action, draw last game frame instead of loading screen.
-	auto loadingScreenPath = assetDir + level.LoadScreenFileName;
+	auto loadingScreenPath = assetDir + ArmsRace::GetPicturePath(level.LoadScreenFileName);
 	g_Renderer.SetLoadingScreen(fastReload ? std::string{} : loadingScreenPath);
 
 	BackupLara();
