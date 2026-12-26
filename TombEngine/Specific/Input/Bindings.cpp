@@ -124,6 +124,14 @@ namespace TEN::Input
 		{ In::Inventory, TK_INVENTORY },
 		{ In::Pause,     TK_PAUSE },
 
+		// Vehicles, on the same places as the actions the keyboard shares them with.
+		{ In::Accelerate, TK_ACTION },
+		{ In::Reverse,    TK_STICK_DOWN },
+		{ In::Faster,     TK_SPRINT },
+		{ In::Slower,     TK_WALK },
+		{ In::Brake,      TK_JUMP },
+		{ In::Fire,       TK_DRAW },
+
 		{ In::Select,    TK_ACTION },
 		{ In::Deselect,  TK_JUMP }
 	};
