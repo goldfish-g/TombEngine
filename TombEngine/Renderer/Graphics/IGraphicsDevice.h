@@ -165,6 +165,10 @@ namespace TEN::Renderer::Graphics
 		virtual float GetSmallestSceneScale() { return 1.0f; }
 		virtual void SetDrawnSceneScale(float scale) {}
 
+		// Has a surface read as if it were of that size, which its first pixels are, for a scene of
+		// fewer pixels. Viewports keep what is drawn to it to that part. Not on Direct3D 11 here.
+		virtual void SetUsedSize(ITextureBase* texture, int width, int height) {}
+
 		// Has a texture filtered also where shaders sample it with the point sampler, for one drawn at
 		// a lower resolution than what reads it. Not on Direct3D 11 here.
 		virtual void SetAlwaysFiltered(ITextureBase* texture) {}

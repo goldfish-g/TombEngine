@@ -21,6 +21,9 @@ namespace TEN::Renderer::Native::WebGL2
     // Texture data recorded before it goes to the main thread without waiting for a frame.
     constexpr size_t UPLOAD_HANDOVER_BYTES = 64 << 20;
 
+    // The contents kept of a structured buffer (see WebGL2StructuredBuffer).
+    constexpr size_t STRUCTURED_CONTENTS_MAX = 1024;
+
     // The frame statistic (see GetFrameStat) that is the game logic's time, after the executor's counts.
     constexpr auto FRAME_STAT_CONTROL_TIME = 20;
 
@@ -29,6 +32,10 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto FRAME_STAT_SCENE_SCALE	= 21;
     constexpr auto FRAME_STAT_CHIP_TIME		= 22;
     constexpr auto FRAME_STAT_SCENE_CHANGES = 23;
+    constexpr auto FRAME_STAT_HELD_SCALE	= 24;
+
+    // Frames that came late: for the graphics chip, and next for the engine and for the page.
+    constexpr auto FRAME_STAT_LATE_FRAMES = 25;
 
     // The graphics device of the browser build, on WebGL 2.
     //
@@ -54,6 +61,9 @@ namespace TEN::Renderer::Native::WebGL2
         AdapterInfo			_adapterInfo		 = {};
 
         std::mutex	   _shaderMutex	  = {};
+
+        // By stage, file and entry point: the last one loaded.
+        std::unordered_map<std::string, const ShaderStageInfo*> _loadedStages = {};
         int			   _screenWidth	  = 0;
         int			   _screenHeight  = 0;
         int			   _refreshRate	  = 60;
@@ -80,6 +90,7 @@ namespace TEN::Renderer::Native::WebGL2
 
         // Main thread: chooses the size the 3D scene is drawn at.
         SceneScaleControl& GetSceneScaleControl() { return _sceneScale; }
+        double			   GetFrameReadyTime() const { return _queue.GetFrameReadyTime(); }
 
         // Frames shown so far, for the page's frame rate display.
         unsigned int GetPresentedFrameCount();
@@ -215,6 +226,7 @@ namespace TEN::Renderer::Native::WebGL2
         float GetSceneScale() override;
         float GetSmallestSceneScale() override;
         void SetDrawnSceneScale(float scale) override;
+        void SetUsedSize(ITextureBase* texture, int width, int height) override;
         void SetAlwaysFiltered(ITextureBase* texture) override;
     };
 

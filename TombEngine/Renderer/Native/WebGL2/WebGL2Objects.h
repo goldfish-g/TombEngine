@@ -39,11 +39,16 @@ namespace TEN::Renderer::Native::WebGL2
         GLenum InternalFormat = GL_RGBA8;
         int	   Width		  = 0;
         int	   Height		  = 0;
+        int	   UsedWidth	  = 0; // The part in use, from the first pixel on (see Executor::SetUsedSize);
+        int	   UsedHeight	  = 0; // 0: all of it.
         int	   Layers		  = 1;
         int	   Levels		  = 1;
         bool   IsFloat32	  = false;
         bool   OwnsTexture	  = true;
         bool   IsAlwaysFiltered = false; // Also where a shader uses the point sampler.
+
+        // The texture to read in place of this one (see WebGL2StructuredBuffer).
+        NativeTexture* Contents = nullptr;
 
         // Bumped whenever the texture is drawn to or cleared.
         unsigned int Generation = 0;
@@ -53,6 +58,10 @@ namespace TEN::Renderer::Native::WebGL2
         // refreshed from its parent before it is read.
         NativeTexture* ViewOf		  = nullptr;
         unsigned int   ViewGeneration = 0xFFFFFFFF;
+
+        bool IsUsedInPart() const { return (ViewOf != nullptr) ? ViewOf->IsUsedInPart() : (UsedWidth > 0); }
+        int	 GetUsedWidth() const { return (ViewOf != nullptr) ? ViewOf->GetUsedWidth() : ((UsedWidth > 0) ? UsedWidth : Width); }
+        int	 GetUsedHeight() const { return (ViewOf != nullptr) ? ViewOf->GetUsedHeight() : ((UsedHeight > 0) ? UsedHeight : Height); }
     };
 
     struct NativeBuffer
@@ -255,6 +264,9 @@ namespace TEN::Renderer::Native::WebGL2
         int GetSize() const { return _size; }
     };
 
+    // The engine updates one before each draw with an animated texture, to the same few contents over and
+    // over. Each is kept in a texture of its own, written once: a phone's graphics chip draws a whole frame
+    // in one go, and has to copy a texture that is written to in between.
     class WebGL2StructuredBuffer : public IStructuredBuffer
     {
     private:
@@ -263,6 +275,8 @@ namespace TEN::Renderer::Native::WebGL2
         int					  _stride		= 0;
         int					  _elementCount = 0;
 
+        std::unordered_map<std::string, NativeTexture*> _contents = {};
+
     public:
         WebGL2StructuredBuffer(WebGL2GraphicsDevice* device, NativeTexture* native, int stride, int elementCount);
         ~WebGL2StructuredBuffer() override;
@@ -270,6 +284,7 @@ namespace TEN::Renderer::Native::WebGL2
         NativeTexture* GetNativeTexture() { return _native; }
         int GetStride() const { return _stride; }
         int GetElementCount() const { return _elementCount; }
+        std::unordered_map<std::string, NativeTexture*>& GetContents() { return _contents; }
     };
 
     class WebGL2InputLayout : public IInputLayout

@@ -42,6 +42,7 @@ namespace TEN::Renderer::Native::WebGL2
         GLenum		Target			= GL_TEXTURE_2D;
         int			TextureRegister = 0;
         int			SamplerRegister = -1;
+        std::string PartUniform		= {}; // Of those that may be used in part (see LimitToUsedPart).
     };
 
     struct StageInput
@@ -99,6 +100,10 @@ namespace TEN::Renderer::Native::WebGL2
         int	   TextureRegister = 0;
         int	   SamplerRegister = -1;
         GLenum Target		   = GL_TEXTURE_2D;
+
+        // Where the shader reads a texture that is used in part, and what it was told last.
+        GLint PartLocation = -1;
+        float Part[4]	   = {};
     };
 
     struct Program
@@ -159,6 +164,13 @@ namespace TEN::Renderer::Native::WebGL2
         // Main thread: deletes the GL objects.
         void Release();
     };
+
+    // What a shader is told of a texture used as a whole: nothing changes.
+    inline void SetWholeTexture(float (&part)[4])
+    {
+        part[0] = part[1] = 1.0f;
+        part[2] = part[3] = 1.0e9f;
+    }
 
     // Builds the key compile_shaders.py stores a shader under.
     std::string MakeShaderKey(const std::string& fileName, const std::string& stage, const std::string& entryPoint,

@@ -192,7 +192,8 @@ namespace TEN::Renderer::Native::WebGL2
         void   SetDrawBufferMask(GLuint framebuffer, int count, unsigned int mask);
         void   ApplyFixedFunction();
         void   ApplyConstantBuffers(const Program& program);
-        void   ApplyTextures(const Program& program);
+        void   ApplyTextures(Program& program);
+        void   ApplyUsedPart(const Program& program, ProgramUnit& unit, const NativeTexture* texture, GLuint sampler);
         void   ApplyVertexInputs(const Program& program, int baseVertex);
         void   UploadConstantBuffer(NativeConstantBuffer& buffer, const BlockLayout& layout);
         void   RefreshView(NativeTexture* view);
@@ -231,6 +232,12 @@ namespace TEN::Renderer::Native::WebGL2
         void SetTexture(int stage, int reg, NativeTexture* texture);
         void SetSamplers(bool pointFilter);
         void SetRenderTargets(NativeTexture* const* targets, const int* layers, int count, NativeTexture* depth, int depthLayer);
+
+        // Has a texture read, copied and refreshed as if it were of that size, which its first pixels
+        // are. What is drawn to it keeps to that part by the viewport.
+        void SetUsedSize(NativeTexture* texture, int width, int height);
+        void SetContents(NativeTexture* texture, NativeTexture* contents);
+        void LimitClear(const NativeTexture& target);
         void ClearState();
 
         // Work.

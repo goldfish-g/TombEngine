@@ -195,6 +195,8 @@ namespace TEN::Renderer::Native::WebGL2
     WebGL2StructuredBuffer::~WebGL2StructuredBuffer()
     {
         _device->ReleaseTexture(_native);
+        for (auto& [key, contents] : _contents)
+            _device->ReleaseTexture(contents);
     }
 
     WebGL2InputLayout::WebGL2InputLayout(WebGL2GraphicsDevice* device, NativeInputLayout* native) :
@@ -293,7 +295,9 @@ namespace TEN::Renderer::Native::WebGL2
         }
 
         double now = emscripten_get_now();
-        sceneScale.OnRefresh(now, device->ExecuteFrame());
+        bool hasFrame = device->ExecuteFrame();
+        double refreshTime = EM_ASM_DOUBLE({ return document.timeline ? document.timeline.currentTime : performance.now(); });
+        sceneScale.OnRefresh(now, refreshTime, hasFrame, device->GetFrameReadyTime());
     }
 
     float WebGL2GraphicsDevice::GetSceneScale()
@@ -310,6 +314,13 @@ namespace TEN::Renderer::Native::WebGL2
     {
         auto* control = &_sceneScale;
         RecordState([control, scale]() { control->OnSceneDrawn(scale); });
+    }
+
+    void WebGL2GraphicsDevice::SetUsedSize(ITextureBase* texture, int width, int height)
+    {
+        auto* executor = &_executor;
+        auto* native = GetNative(texture);
+        RecordState([executor, native, width, height]() { executor->SetUsedSize(native, width, height); });
     }
 
     void WebGL2GraphicsDevice::SetAlwaysFiltered(ITextureBase* texture)
@@ -347,6 +358,18 @@ namespace TEN::Renderer::Native::WebGL2
 
         case FRAME_STAT_SCENE_CHANGES:
             return _sceneScale.ChangeCount;
+
+        case FRAME_STAT_HELD_SCALE:
+            return _sceneScale.GetHeldScale();
+
+        case FRAME_STAT_LATE_FRAMES:
+            return _sceneScale.LateByChip;
+
+        case FRAME_STAT_LATE_FRAMES + 1:
+            return _sceneScale.LateByEngine;
+
+        case FRAME_STAT_LATE_FRAMES + 2:
+            return _sceneScale.LateByPage;
 
         default:
             // The executor's counts (ExecutorCount) follow.
@@ -942,25 +965,49 @@ namespace TEN::Renderer::Native::WebGL2
         int stride = structured->GetStride();
         int texelsPerElement = (stride + 15) / 16;
         int count = std::min(elementCount, structured->GetElementCount());
-        auto texels = std::vector<unsigned char>(count * texelsPerElement * 16);
+        auto texels = std::string(count * texelsPerElement * 16, '\0');
         for (int i = 0; i < count; i++)
             memcpy(texels.data() + i * texelsPerElement * 16, (const unsigned char*)data + i * stride, stride);
 
         auto* native = structured->GetNativeTexture();
-        int width = _shaders.GetDataTextureWidth();
-        Record([native, width, texels = std::move(texels)]()
+        auto* executor = &_executor;
+        auto& kept = structured->GetContents();
+        auto  it = kept.find(texels);
+        if (it == kept.end())
         {
+            // Of levels before, for the most part.
+            if (kept.size() >= STRUCTURED_CONTENTS_MAX)
+            {
+                Record([executor, native]() { executor->SetContents(native, nullptr); });
+                for (auto& [key, contents] : kept)
+                    ReleaseTexture(contents);
+
+                kept.clear();
+            }
+
+            // As the shaders read them: rows of that many texels.
             int texelCount = (int)texels.size() / 16;
-            int fullRows = texelCount / width;
-            int remainder = texelCount % width;
+            int rowWidth = _shaders.GetDataTextureWidth();
+            int height = (texelCount + rowWidth - 1) / rowWidth;
+            auto* contents = CreateNativeTexture(GL_TEXTURE_2D, SurfaceFormat::SF_RGBA32_Float, std::min(texelCount, rowWidth), height, 1, 1);
+            Record([contents, texels, texelCount, rowWidth]()
+            {
+                int fullRows = texelCount / rowWidth;
+                int remainder = texelCount % rowWidth;
 
-            BeginTextureUpload(GL_TEXTURE_2D, native->Texture);
-            if (fullRows > 0)
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, fullRows, GL_RGBA, GL_FLOAT, texels.data());
+                BeginTextureUpload(GL_TEXTURE_2D, contents->Texture);
+                if (fullRows > 0)
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rowWidth, fullRows, GL_RGBA, GL_FLOAT, texels.data());
 
-            if (remainder > 0)
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, fullRows, remainder, 1, GL_RGBA, GL_FLOAT, texels.data() + fullRows * width * 16);
-        });
+                if (remainder > 0)
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, fullRows, remainder, 1, GL_RGBA, GL_FLOAT, texels.data() + fullRows * rowWidth * 16);
+            });
+
+            it = kept.emplace(std::move(texels), contents).first;
+        }
+
+        auto* contents = it->second;
+        RecordState([executor, native, contents]() { executor->SetContents(native, contents); });
     }
 
     void WebGL2GraphicsDevice::BindStructuredBuffer(ShaderStage shaderStage, TextureRegister registerType, IStructuredBuffer* buffer)
@@ -1234,6 +1281,11 @@ namespace TEN::Renderer::Native::WebGL2
         _uploadsSingly = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSingleUploads'] ? 1 : 0; });
         _sceneScale.SetSmallestScale(TEN::Platform::GetCssPixelScale());
         _sceneScale.SetFixedScale(MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSceneScale'] || 0; }) / 100.0f);
+
+        // The page keeps what the game held the last time (TENWebGetFrameStat).
+        int firstScale = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebFirstSceneScale'] || 0; });
+        if (firstScale > 0)
+            _sceneScale.SetFirstScale(firstScale / 100.0f);
     }
 
     void WebGL2GraphicsDevice::Initialize()
@@ -1322,11 +1374,53 @@ namespace TEN::Renderer::Native::WebGL2
 
         // The program of a pair starts compiling now, while the level loads, rather than
         // when first drawn with, which stalled that frame.
-        if (shader->VertexStage != nullptr && shader->PixelStage != nullptr)
+        auto prepare = [this](const ShaderStageInfo* vertex, const ShaderStageInfo* pixel)
         {
-            auto* vertex = shader->VertexStage;
-            auto* pixel = shader->PixelStage;
             Record([this, vertex, pixel]() { _shaders.PrepareProgram(vertex, pixel); });
+        };
+
+        if (shader->VertexStage != nullptr && shader->PixelStage != nullptr)
+            prepare(shader->VertexStage, shader->PixelStage);
+
+        // So do those of stages loaded one by one, as far as every level draws with them.
+        struct StagePair { const char* VertexFile; const char* Vertex; const char* PixelFile; const char* Pixel; };
+        static constexpr StagePair PAIRS[] =
+        {
+            { "GBuffer", "Rooms", "GBuffer", "" },
+            { "GBuffer", "Objects", "GBuffer", "" },
+            { "Rooms", "", "Rooms", "" },
+            { "PostProcess", "", "SSAO", "" },
+            { "PostProcess", "", "SSAO", "Blur" },
+            { "PostProcess", "", "PostProcess", "Downscale" },
+            { "PostProcess", "", "PostProcess", "Blur" },
+            { "PostProcess", "", "PostProcess", "GlowCombine" },
+            { "PostProcess", "", "PostProcess", "FinalPass" },
+            { "PostProcess", "", "FXAA", "" },
+            { "SMAA", "EdgeDetection", "SMAA", "ColorEdgeDetection" },
+            { "HUD", "", "HUD", "ColoredHUD" },
+            { "HUD", "", "HUD", "TexturedHUD" },
+            { "HUD", "", "HUD", "TexturedHUDBar" }
+        };
+
+        auto lock = std::lock_guard<std::mutex>(_shaderMutex);
+        auto name = request.FileName + "|" + request.EntryPoint;
+        if (shader->VertexStage != nullptr)
+            _loadedStages["VS|" + name] = shader->VertexStage;
+
+        if (shader->PixelStage != nullptr)
+            _loadedStages["PS|" + name] = shader->PixelStage;
+
+        for (const auto& pair : PAIRS)
+        {
+            auto vertexName = std::string(pair.VertexFile) + "|" + pair.Vertex;
+            auto pixelName = std::string(pair.PixelFile) + "|" + pair.Pixel;
+            if (name != vertexName && name != pixelName)
+                continue;
+
+            auto vertex = _loadedStages.find("VS|" + vertexName);
+            auto pixel = _loadedStages.find("PS|" + pixelName);
+            if (vertex != _loadedStages.end() && pixel != _loadedStages.end())
+                prepare(vertex->second, pixel->second);
         }
 
         // SMAA is compiled for a screen size on Windows. Here it is told that of the viewport when

@@ -69,15 +69,20 @@ title level). The sources are read from `TombEngine.vcxproj`.
   `height` belong to the engine.
 - **3D scene's resolution** - where the graphics chip can't keep up with the display, the scene
   is drawn with fewer pixels and scaled up, while texts, menus, bars and all else in 2D keep the
-  screen's (`WebGL2SceneScale.h` decides, `Renderer::SelectSceneSurfaces` provides the surfaces).
-  It never has fewer than one pixel for each of the page's units. Where that is all the screen
+  screen's (`WebGL2SceneScale.h` decides, `Renderer::SetDrawSize` applies it). A smaller scene uses a
+  part of the surfaces, which are created once: creating others makes a browser skip frames.
+  Shaders that read them mean that part by 0 to 1, which `LimitToUsedPart` in
+  `WebGL2ShaderLibrary.cpp` sees to as it loads them; the log names one that it missed.
+  The scene never has fewer than one pixel for each of the page's units. Where that is all the screen
   has, as on most desktops, nothing changes. `Tools/WebGL/scene-scale-sim` plays the decisions
   against a simulated display and chip. Ambient occlusion has half the scene's width and
   height, down to the same limit.
 - **Constants** - what the draws of a frame are given goes to the graphics chip in one upload,
-  and each draw is bound to its part (`Executor::BeginList`). Rewriting one buffer for each draw
-  makes a phone's driver keep a copy of it for each, and with some thousand draws a frame the
-  browser runs out of memory and takes the graphics away.
+  and each draw is bound to its part (`Executor::BeginList`). Structured buffers are textures here,
+  one for each content (`WebGL2StructuredBuffer`), so that none is written to between draws.
+- **Shaders** - each pair starts compiling as the engine starts, so that no frame waits for it
+  (`WebGL2GraphicsDevice::CreateShader`, which lists the pairs whose stages are loaded one by one).
+  The log names those a frame waited for.
 - **Lost graphics** - then nothing the engine made for the chip is left, and it draws no more.
   The page gets `webglcontextlost` on the canvas and has to start the engine anew, as
   `ten-web/play.html` in the super repo does from the newest save.
@@ -86,7 +91,9 @@ title level). The sources are read from `TombEngine.vcxproj`.
   see how many the device could draw beyond the display's rate, `Module.tenWebRenderScale` has
   the engine draw at that many times the size, and `TENWebSetGraphicsOption` changes ambient
   occlusion, antialiasing and the 3D scene's resolution for the run. `Module.tenWebSceneScale`
-  fixes the latter from the start, in percent. `ten-web/meter.js` in the super repo uses them.
+  fixes the latter from the start, in percent, and `Module.tenWebFirstSceneScale` is only what
+  the engine begins with: a page can keep what `TENWebGetFrameStat(24)` says the game held.
+  `ten-web/meter.js` in the super repo uses them.
 - **Main loop** - `Specific/EngineMain.cpp` runs the window's events and the frames
   from the page's loop instead of its own.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,

@@ -132,6 +132,24 @@ namespace TEN::Renderer
 		}
 	}
 
+	bool Renderer::IsInShadowLightReach(const RendererItem& item, const Vector3& lightPos)
+	{
+		// Its shadow falls farther away than it is itself, where the light adds nothing to darken.
+		// The margin is for what is drawn besides the meshes, such as hair.
+		constexpr auto MARGIN = BLOCK(0.25f);
+
+		for (int i = 0; i < item.MeshIndex.size(); i++)
+		{
+			auto sphere = BoundingSphere();
+			GetMesh(item.MeshIndex[i])->Sphere.Transform(sphere, item.InterpolatedAnimationTransforms[i] * item.InterpolatedWorld);
+
+			if (Vector3::Distance(sphere.Center, lightPos) - sphere.Radius - MARGIN < _shadowLight->Out)
+				return true;
+		}
+
+		return false;
+	}
+
 	void Renderer::RenderShadowMap(RendererItem* item, RenderView& renderView)
 	{
 		// Doesn't cast shadow.
@@ -150,13 +168,23 @@ namespace TEN::Renderer
 		if (_shadowLight->Type != LightType::Point && _shadowLight->Type != LightType::Spot)
 			return;
 
-		// Reset GPU state.
-		SetBlendMode(BlendMode::Opaque);
-		SetCullMode(CullMode::CounterClockwise);
-
 		auto shadowLightPos = (_shadowLight->Hash == 0) ?
 			_shadowLight->Position :
 			Vector3::Lerp(_shadowLight->PrevPosition, _shadowLight->Position, GetInterpolationFactor());
+
+		if (!IsInShadowLightReach(*item, shadowLightPos))
+			return;
+
+		// Without any caster, the shadow map is neither cleared nor read.
+		if (!_hasShadowCasters)
+		{
+			ClearShadowMap();
+			_hasShadowCasters = true;
+		}
+
+		// Reset GPU state.
+		SetBlendMode(BlendMode::Opaque);
+		SetCullMode(CullMode::CounterClockwise);
 
 		static constexpr Vector3 forwardVectors[6] =
 		{
@@ -2179,7 +2207,6 @@ namespace TEN::Renderer
 		_gameCamera.Clear();
 
 		ResetItems();
-		ClearShadowMap();
 	}
 
 	void Renderer::RenderScene(IRenderSurface2D* renderTarget, RenderView& view, SceneRenderMode renderMode)
@@ -2191,16 +2218,18 @@ namespace TEN::Renderer
 
 		// A scene of fewer pixels than the screen has: what follows draws as if the screen had its size,
 		// up to the final pass.
-		auto* sceneSurfaces	   = SelectSceneSurfaces();
-		auto  screenViewport   = view.Viewport;
-		auto  screenViewSize   = view.Camera.ViewSize;
-		if (sceneSurfaces != nullptr)
+		auto screenSize		= _drawSize;
+		auto sceneSize		= GetSceneSize();
+		auto screenViewport = view.Viewport;
+		auto screenViewSize = view.Camera.ViewSize;
+		_graphicsDevice->SetDrawnSceneScale((float)sceneSize.x / screenSize.x);
+		if (sceneSize != screenSize)
 		{
-			ExchangeSceneSurfaces(*sceneSurfaces);
-			view.Viewport.Width		= _drawSize.x;
-			view.Viewport.Height	= _drawSize.y;
-			view.Camera.ViewSize	= _drawSize.ToVector2();
-			view.Camera.InvViewSize = Vector2(1.0f / _drawSize.x, 1.0f / _drawSize.y);
+			SetDrawSize(sceneSize);
+			view.Viewport.Width		= sceneSize.x;
+			view.Viewport.Height	= sceneSize.y;
+			view.Camera.ViewSize	= sceneSize.ToVector2();
+			view.Camera.InvViewSize = Vector2(1.0f / sceneSize.x, 1.0f / sceneSize.y);
 		}
 
 		// Sampler slots keep their states for the whole frame; the point filter override is
@@ -2488,9 +2517,9 @@ namespace TEN::Renderer
 		// RT -> PPRT0, [PPRT0 -> PPRT1], PPRT1 -> PPRT0, PPRT0 -> RT
 		DrawPostprocess(renderTarget, view, renderMode);
 
-		if (sceneSurfaces != nullptr)
+		if (sceneSize != screenSize)
 		{
-			ExchangeSceneSurfaces(*sceneSurfaces);
+			SetDrawSize(screenSize);
 			view.Viewport			= screenViewport;
 			view.Camera.ViewSize	= screenViewSize;
 			view.Camera.InvViewSize = Vector2(1.0f / screenViewSize.x, 1.0f / screenViewSize.y);
@@ -2982,6 +3011,7 @@ namespace TEN::Renderer
 	{
 		RenderBlobShadows(renderView);
 
+		_hasShadowCasters = false;
 		if (g_Configuration.ShadowType != ShadowMode::None)
 		{
 			for (auto room : renderView.RoomsToDraw)
@@ -3402,7 +3432,7 @@ namespace TEN::Renderer
 				} 
 
 				// Set shadow map data and bind shadow map texture.
-				if (_shadowLight != nullptr)
+				if (_shadowLight != nullptr && _hasShadowCasters)
 				{
 					BindLight(*_shadowLight, &_stShadowMap.Light, 0);
 					_stShadowMap.ShadowMapSize = g_Configuration.ShadowMapSize;
@@ -4030,9 +4060,9 @@ namespace TEN::Renderer
 
 		_graphicsDevice->BindRenderTarget(_SSAORenderTarget->GetRenderTarget(), nullptr);
 
-		// At a resolution of its own (see CreateNextSceneSurface).
-		int width  = _SSAORenderTarget->GetRenderTarget()->GetWidth();
-		int height = _SSAORenderTarget->GetRenderTarget()->GetHeight();
+		// At a resolution of its own (see GetOcclusionSize).
+		int width  = _occlusionSize.x;
+		int height = _occlusionSize.y;
 		RendererViewport viewport = { 0, 0, width, height, 0.0f, 1.0f };
 		_graphicsDevice->SetViewport(viewport);
 		_graphicsDevice->SetScissor(viewport);

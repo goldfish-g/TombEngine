@@ -8,8 +8,8 @@ out=$(mktemp -d)
 sources="sim.cpp $engine/Renderer/Native/WebGL2/WebGL2SceneScale.cpp"
 flags="-O1 -std=c++17 -DSDL_PLATFORM_EMSCRIPTEN -Istub -I$engine"
 if command -v c++ > /dev/null; then
-    c++ $flags $sources -o "$out/sim" && "$out/sim"
+    c++ $flags $sources -o "$out/sim" && "$out/sim" "$@"
 else
-    em++ $flags $sources -o "$out/sim.js" && node "$out/sim.js"
+    em++ $flags $sources -o "$out/sim.js" && node "$out/sim.js" "$@"
 fi
 rm -r "$out"

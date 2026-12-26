@@ -136,6 +136,7 @@ namespace TEN::Renderer::Native::WebGL2
             return;
 
         _pending = _recording;
+        _pendingSince = emscripten_get_now();
         _recording = _free;
         _free = nullptr;
     }
@@ -150,6 +151,7 @@ namespace TEN::Renderer::Native::WebGL2
 
             list = _pending;
             _pending = nullptr;
+            _frameReadyTime = _pendingSince;
         }
 
         // Run outside the lock, so the engine records the next frame meanwhile.
