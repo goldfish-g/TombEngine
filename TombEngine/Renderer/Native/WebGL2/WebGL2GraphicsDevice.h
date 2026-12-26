@@ -2,10 +2,12 @@
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
+#include "Math/Math.h"
 #include "Renderer/Graphics/IGraphicsDevice.h"
 #include "Renderer/Native/WebGL2/WebGL2CommandQueue.h"
 #include "Renderer/Native/WebGL2/WebGL2Executor.h"
 #include "Renderer/Native/WebGL2/WebGL2Objects.h"
+#include "Renderer/Native/WebGL2/WebGL2SceneScale.h"
 #include "Renderer/Native/WebGL2/WebGL2ShaderLibrary.h"
 #include "Renderer/Native/WebGL2/WebGL2TextureLoader.h"
 
@@ -18,6 +20,22 @@ namespace TEN::Renderer::Native::WebGL2
 
     // Texture data recorded before it goes to the main thread without waiting for a frame.
     constexpr size_t UPLOAD_HANDOVER_BYTES = 64 << 20;
+
+    // The contents kept of a structured buffer (see WebGL2StructuredBuffer).
+    constexpr size_t STRUCTURED_CONTENTS_MAX = 1024;
+
+    // The frame statistic (see GetFrameStat) that is the game logic's time, after the executor's counts.
+    constexpr auto FRAME_STAT_CONTROL_TIME = 20;
+
+    // After it: the share of the screen's width and height the 3D scene is drawn at, the milliseconds the
+    // graphics chip takes for a frame as far as a fence tells, and how often that share changed.
+    constexpr auto FRAME_STAT_SCENE_SCALE	= 21;
+    constexpr auto FRAME_STAT_CHIP_TIME		= 22;
+    constexpr auto FRAME_STAT_SCENE_CHANGES = 23;
+    constexpr auto FRAME_STAT_HELD_SCALE	= 24;
+
+    // Frames that came late: for the graphics chip, and next for the engine and for the page.
+    constexpr auto FRAME_STAT_LATE_FRAMES = 25;
 
     // The graphics device of the browser build, on WebGL 2.
     //
@@ -33,6 +51,7 @@ namespace TEN::Renderer::Native::WebGL2
         CommandQueue		_queue				 = {};
         Executor			_executor			 = {};
         ShaderLibrary		_shaders			 = {};
+        SceneScaleControl	_sceneScale			 = {};
         TextureCapabilities _textureCapabilities = {};
         bool				_floatRenderable	 = false;
         bool				_floatLinear		 = false;
@@ -42,13 +61,18 @@ namespace TEN::Renderer::Native::WebGL2
         AdapterInfo			_adapterInfo		 = {};
 
         std::mutex	   _shaderMutex	  = {};
+
+        // By stage, file and entry point: the last one loaded.
+        std::unordered_map<std::string, const ShaderStageInfo*> _loadedStages = {};
         int			   _screenWidth	  = 0;
         int			   _screenHeight  = 0;
         int			   _refreshRate	  = 60;
         int			   _maxBlockSize  = 16384;
         Viewport	   _viewportToolkit = {};
         NativeTexture* _backBuffer	  = nullptr;
+        TEN::Math::Vector2i _viewportSize	= TEN::Math::Vector2i::Zero; // Of the viewport recorded last.
         size_t		   _recordedUploadBytes = 0; // Texture data recorded since the last hand-over.
+        bool		   _uploadsSingly		= false; // Constant buffers as before Executor::BeginList, for a page to compare.
 
         NativeTexture* CreateNativeTexture(GLenum target, SurfaceFormat format, int width, int height, int layers, int levels);
         NativeTexture* CreateNativeDepth(DepthFormat format, int width, int height, int layers);
@@ -61,8 +85,12 @@ namespace TEN::Renderer::Native::WebGL2
 
         static WebGL2GraphicsDevice* GetInstance() { return _instance; }
 
-        // Browser main thread: plays back the frame presented last, if any.
-        void ExecuteFrame();
+        // Browser main thread: plays back the frame presented last, if any. Returns whether it did.
+        bool ExecuteFrame();
+
+        // Main thread: chooses the size the 3D scene is drawn at.
+        SceneScaleControl& GetSceneScaleControl() { return _sceneScale; }
+        double			   GetFrameReadyTime() const { return _queue.GetFrameReadyTime(); }
 
         // Frames shown so far, for the page's frame rate display.
         unsigned int GetPresentedFrameCount();
@@ -132,6 +160,7 @@ namespace TEN::Renderer::Native::WebGL2
 
         std::unique_ptr<IConstantBuffer> CreateConstantBuffer(int size, std::string name) override;
         void UpdateConstantBuffer(IConstantBuffer* constantBuffer, void* data, int size = 0) override;
+        void UpdateConstantBufferPart(IConstantBuffer* constantBuffer, void* data, int size, int unread) override;
         void BindConstantBuffer(ShaderStage shaderStage, ConstantBufferRegister constantBufferType, IConstantBuffer* buffer) override;
 
         std::unique_ptr<IStructuredBuffer> CreateStructuredBuffer(int stride, int elementCount, std::wstring name) override;
@@ -193,10 +222,18 @@ namespace TEN::Renderer::Native::WebGL2
         int GetMaxConstantBufferSize() override;
         bool CopyDepthToColor(IDepthTarget* source, IRenderTarget2D* target) override;
         void SetDepthBias(float units, float slope) override;
+
+        float GetSceneScale() override;
+        float GetSmallestSceneScale() override;
+        void SetDrawnSceneScale(float scale) override;
+        void OnLevelLoaded() override { _sceneScale.StartLevel(); }
+        void SetUsedSize(ITextureBase* texture, int width, int height) override;
+        void SetAlwaysFiltered(ITextureBase* texture) override;
     };
 
     // Called by the page's main loop (see Specific/EngineMain.cpp).
-    void ExecuteBrowserFrame();
+    // smallestSceneScale: see SceneScaleControl::SetSmallestScale().
+    void ExecuteBrowserFrame(float smallestSceneScale);
 }
 
 #endif

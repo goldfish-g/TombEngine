@@ -30,7 +30,7 @@ PixelShaderInput VS(VertexShaderInput input)
 	}
 	else
 	{
-		float4x4 blended = BlendBoneMatrices(input, Bones, Skinned == 3);
+		float4x4 blended = BlendBoneMatrices(input, Skinned == 3);
 		world = mul(blended, Objects[0].World);
 	}
 

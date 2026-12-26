@@ -12,6 +12,34 @@
 
 namespace TEN::Renderer::Native::WebGL2
 {
+    // Offsets of uniform data are multiples of this, the largest alignment a device may ask for
+    // (GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT).
+    constexpr auto UNIFORM_ALIGNMENT = 256;
+
+    // Where a list has the contents a constant buffer was given last.
+    struct RecordedUniforms
+    {
+        unsigned int List	= 0;
+        int			 Offset = 0;
+        int			 Unread = 0;
+        int			 Size	= 0;
+    };
+
+    // What the queue calls on the main thread around the commands of a list.
+    struct CommandListHooks
+    {
+        void* Context = nullptr;
+
+        // Before the first command, with the uniform data of the list.
+        void (*Begin)(void* context, const unsigned char* uniforms, int size) = nullptr;
+
+        // Issues the draw held back, before commands that don't keep it pending and at the end.
+        void (*Flush)(void* context) = nullptr;
+
+        // After the last command, while the uniform data is still there.
+        void (*End)(void* context) = nullptr;
+    };
+
     // A list of recorded commands. Commands are callables stored back to back in
     // chunks that are kept between frames, so recording doesn't allocate once the
     // chunks have grown to the size of a frame.
@@ -39,6 +67,10 @@ namespace TEN::Renderer::Native::WebGL2
         std::vector<Chunk> _chunks = {};
         int _currentChunk = 0;
         int _count		  = 0;
+
+        std::vector<unsigned char> _uniforms = {};
+        int			 _uniformsUsed = 0;
+        unsigned int _serial	   = 0;
 
         static constexpr int AlignUp(int value)
         {
@@ -79,6 +111,19 @@ namespace TEN::Renderer::Native::WebGL2
             _count++;
         }
 
+        // Copies contents of a constant buffer into the list's uniform data and returns where its
+        // first byte belongs there, or NO_VALUE if they are what the buffer had last in this list.
+        // unread: bytes at the start which the draws don't read. They are left out: what an earlier
+        // copy wrote stays in their place.
+        int AddUniforms(RecordedUniforms& last, const unsigned char* data, int unread, int size);
+
+        const unsigned char* GetUniforms() const { return _uniforms.data(); }
+        int GetUniformsSize() const { return _uniformsUsed; }
+
+        // A number no other list had: the list gets a new one each time it is emptied.
+        unsigned int GetSerial() const { return _serial; }
+        void SetSerial(unsigned int serial) { _serial = serial; }
+
         bool IsEmpty() const { return _count == 0; }
         int GetCount() const { return _count; }
 
@@ -86,7 +131,7 @@ namespace TEN::Renderer::Native::WebGL2
         // that wasn't added as keeping pending work, and at the end, flush is called: the
         // executor holds a draw back to merge it with the next (Executor::DrawIndexed), which
         // state commands keep pending when they change nothing.
-        void ExecuteAndClear(void (*flush)(void*) = nullptr, void* flushContext = nullptr);
+        void ExecuteAndClear(const CommandListHooks& hooks);
     };
 
     // Commands recorded by any engine thread and executed on the browser's main
@@ -102,6 +147,8 @@ namespace TEN::Renderer::Native::WebGL2
         CommandList				_lists[2]	= {};
         CommandList*			_recording	= &_lists[0];
         CommandList*			_pending	= nullptr;
+        double					_pendingSince	= 0.0; // When the last frame was handed over,
+        double					_frameReadyTime = 0.0; // and the one that was run.
         CommandList*			_free		= &_lists[1];
         bool					_shutdown	= false;
         unsigned int			_frameCount = 0;
@@ -112,10 +159,14 @@ namespace TEN::Renderer::Native::WebGL2
         unsigned long long				 _executedCommands	  = 0;
         std::atomic<unsigned long long> _waitMicroseconds	  = 0;
 
-        void (*_flush)(void*) = nullptr;
-        void* _flushContext	  = nullptr;
+        CommandListHooks _hooks		 = {};
+        unsigned int	 _lastSerial = 0;
+
+        void Execute(CommandList& list);
 
     public:
+        CommandQueue();
+
         template <typename Function>
         void Record(Function&& function)
         {
@@ -132,12 +183,18 @@ namespace TEN::Renderer::Native::WebGL2
             _recording->Add(std::forward<Function>(function), true);
         }
 
-        // What flushes the work held back, before other commands and at the end of a frame.
-        void SetFlush(void (*flush)(void*), void* context)
+        // Contents of a constant buffer (see CommandList::AddUniforms), and the command that
+        // makeCommand returns for the place they got. Nothing if they are what it had last.
+        template <typename MakeCommand>
+        void RecordUniforms(RecordedUniforms& last, const unsigned char* data, int unread, int size, MakeCommand&& makeCommand)
         {
-            _flush = flush;
-            _flushContext = context;
+            auto lock = std::lock_guard<std::mutex>(_mutex);
+            int offset = _recording->AddUniforms(last, data, unread, size);
+            if (offset != NO_VALUE)
+                _recording->Add(makeCommand(offset), true);
         }
+
+        void SetHooks(const CommandListHooks& hooks) { _hooks = hooks; }
 
         // Hands the recorded commands over as a frame. Called from the main
         // thread, it runs them right away instead, as there is nobody to wait for.
@@ -159,6 +216,9 @@ namespace TEN::Renderer::Native::WebGL2
         double GetExecuteMilliseconds() const { return _executeMilliseconds; }
         unsigned long long GetExecutedCommands() const { return _executedCommands; }
         double GetWaitMilliseconds() const { return _waitMicroseconds.load() / 1000.0; }
+
+        // Main thread: when the engine had the frame run last ready.
+        double GetFrameReadyTime() const { return _frameReadyTime; }
     };
 }
 

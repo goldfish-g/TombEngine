@@ -21,6 +21,7 @@
 #include <emscripten.h>
 
 #include "Renderer/Native/WebGL2/WebGL2GraphicsDevice.h"
+#include "Specific/Platform/Web/CanvasWeb.h"
 #endif
 
 using namespace TEN::Renderer;
@@ -282,6 +283,7 @@ static bool HandleWindowEvents(SDL_Window* sdlWindow)
 		case SDL_EVENT_WINDOW_RESIZED:
 		case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
 		{
+#ifndef SDL_PLATFORM_EMSCRIPTEN // The browser build follows the canvas instead, see BrowserMainLoop().
 			if (!g_Configuration.EnableWindowedMode)
 				break;
 
@@ -291,6 +293,7 @@ static bool HandleWindowEvents(SDL_Window* sdlWindow)
 			SDL_LockMutex(NextResolutionMutex);
 			NextResolution = Vector2i(w, h);
 			SDL_UnlockMutex(NextResolutionMutex);
+#endif
 			break;
 		}
 
@@ -304,11 +307,16 @@ static bool HandleWindowEvents(SDL_Window* sdlWindow)
 }
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
+// Refreshes the canvas keeps a new size for before the engine draws at it.
+constexpr auto CANVAS_STEADY_REFRESHES = 8;
+
 // The page's loop, once per display refresh: the window's events, then the frame
 // the game thread presented last, drawn with WebGL (see WebGL2GraphicsDevice.h).
 static void BrowserMainLoop(void* argument)
 {
 	static bool running = true;
+	static auto canvasSize = Vector2i::Zero;
+	static int  steadyRefreshes = 0;
 	auto* sdlWindow = (SDL_Window*)argument;
 
 	if (running && !ThreadEnded && DoTheGame)
@@ -316,8 +324,23 @@ static void BrowserMainLoop(void* argument)
 	else
 		ThreadEnded = true;
 
+	// The engine draws at the size the canvas shows at, which changes as the page does: a phone
+	// turned, fullscreen, the browser's zoom. A new size creates everything it draws to anew, so
+	// it has to stay for a moment first: an animated change or a dragged window goes through many.
+	// ApplyPendingWindowResize() ignores the size the engine has already.
+	auto size = TEN::Platform::GetCanvasSize();
+	steadyRefreshes = (size == canvasSize) ? (steadyRefreshes + 1) : 0;
+	canvasSize = size;
+
+	if (steadyRefreshes >= CANVAS_STEADY_REFRESHES)
+	{
+		SDL_LockMutex(NextResolutionMutex);
+		NextResolution = size;
+		SDL_UnlockMutex(NextResolutionMutex);
+	}
+
 	// Frames are drawn until the game thread has ended, as it may be waiting for one.
-	TEN::Renderer::Native::WebGL2::ExecuteBrowserFrame();
+	TEN::Renderer::Native::WebGL2::ExecuteBrowserFrame(TEN::Platform::GetCssPixelScale());
 
 	if (!ThreadEnded || DoTheGame)
 		return;
@@ -495,6 +518,9 @@ int main(int argc, char* argv[])
 	int height = g_Configuration.ScreenHeight;
 
 	unsigned int windowFlags = SDL_WINDOW_RESIZABLE;
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+	windowFlags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#endif
 	if (!g_Configuration.EnableWindowedMode)
 		windowFlags |= SDL_WINDOW_FULLSCREEN;
 
@@ -516,10 +542,15 @@ int main(int argc, char* argv[])
 	g_Platform->SetSDL3Window(sdlWindow);
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
-	// The page sizes the canvas, and SDL takes its size as the window's. The engine draws
-	// at that size from the start, not at the screen's: a picture of another shape would
-	// be letterboxed in the canvas, where touches would miss the controls drawn on it.
-	SDL_GetWindowSizeInPixels(sdlWindow, &g_Configuration.ScreenWidth, &g_Configuration.ScreenHeight);
+	// The page sizes the canvas. The engine draws at the size it shows at from the start, not at
+	// the one in the settings: a picture of another shape would be letterboxed in the canvas,
+	// where touches would miss the controls drawn on it, and one of another size blurred.
+	auto canvasSize = TEN::Platform::GetCanvasSize();
+	if (canvasSize.x > 0 && canvasSize.y > 0)
+	{
+		g_Configuration.ScreenWidth = canvasSize.x;
+		g_Configuration.ScreenHeight = canvasSize.y;
+	}
 #endif
 
 	try

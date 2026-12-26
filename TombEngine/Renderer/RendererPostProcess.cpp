@@ -2,6 +2,7 @@
 #include "Renderer/Renderer.h"
 
 #include "Game/spotcam.h"
+#include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 
 namespace TEN::Renderer
 {
@@ -21,7 +22,7 @@ namespace TEN::Renderer
 		auto halfWidth = std::max(1, (int)_dofViewport.Width);
 		auto halfHeight = std::max(1, (int)_dofViewport.Height);
 
-		_stPostProcessBuffer.ViewportSize = Vector2i(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
+		_stPostProcessBuffer.ViewportSize = _drawSize;
 		_stPostProcessBuffer.TexelSize = Vector2(1.0f / halfWidth, 1.0f / halfHeight);
 		_stPostProcessBuffer.DofParams = Vector4(_currentDOF.Distance, _currentDOF.Range, _currentDOF.Strength, (float)_currentDOF.Mode);
 		UpdateConstantBuffer(&_stPostProcessBuffer, _cbPostProcessBuffer.get());
@@ -94,8 +95,8 @@ namespace TEN::Renderer
 		_graphicsDevice->SetInputLayout(_fullScreenVertexInputLayout.get());
 		_graphicsDevice->BindVertexBuffer(_fullscreenTriangleVertexBuffer.get());
 
-		_stPostProcessBuffer.ViewportSize = Vector2i(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
-		_stPostProcessBuffer.TexelSize = Vector2(1.0f / _graphicsDevice->GetScreenWidth(), 1.0f / _graphicsDevice->GetScreenHeight());
+		_stPostProcessBuffer.ViewportSize = _drawSize;
+		_stPostProcessBuffer.TexelSize = Vector2(1.0f / _drawSize.x, 1.0f / _drawSize.y);
 		UpdateConstantBuffer(&_stPostProcessBuffer, _cbPostProcessBuffer.get());
 
 		_shaders.Bind(Shader::PostProcess);
@@ -135,7 +136,7 @@ namespace TEN::Renderer
 
 		_stPostProcessBuffer.ScreenFadeFactor = screenFadeFactor;
 		_stPostProcessBuffer.CinematicBarsHeight = cinematicBarsHeight;
-		_stPostProcessBuffer.ViewportSize = Vector2i( _graphicsDevice->GetScreenWidth(),  _graphicsDevice->GetScreenHeight());
+		_stPostProcessBuffer.ViewportSize = _drawSize;
 		_stPostProcessBuffer.EffectStrength = _postProcessStrength;
 		_stPostProcessBuffer.Tint = _postProcessTint;
 		UpdateConstantBuffer(&_stPostProcessBuffer, _cbPostProcessBuffer.get());
@@ -218,13 +219,27 @@ namespace TEN::Renderer
 		// Final pass ----------------------------------------------------------------------------------------------------------
 		_shaders.Bind(Shader::PostProcessFinalPass);
 
+		// At the screen's size, whatever the scene's: this is what scales it up.
+		_graphicsDevice->SetViewport(_viewport);
+		_graphicsDevice->SetScissor(_viewport);
+		_stPostProcessBuffer.ViewportSize = Vector2i(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
+		UpdateConstantBuffer(&_stPostProcessBuffer, _cbPostProcessBuffer.get());
+
 		_graphicsDevice->ClearRenderTarget2D(renderTarget->GetRenderTarget(), Colors::Black);
 		_graphicsDevice->ClearDepthStencil(renderTarget->GetDepthTarget(), DepthStencilClearFlags::DepthAndStencil, 1.0f, 0);
 		_graphicsDevice->BindRenderTarget(renderTarget->GetRenderTarget(), renderTarget->GetDepthTarget());
 
-		BindTexture(TextureRegister::ColorMap, _postProcessRenderTarget[currentRenderTarget]->GetRenderTarget(), SamplerStateRegister::PointWrap);
+		// Scaled up with a filter also where the game shows its textures without.
+		bool isScaled = (_drawSize != _stPostProcessBuffer.ViewportSize);
+		if (isScaled)
+			_graphicsDevice->BindSamplers(false);
+
+		BindTexture(TextureRegister::ColorMap, _postProcessRenderTarget[currentRenderTarget]->GetRenderTarget(), isScaled ? SamplerStateRegister::LinearClamp : SamplerStateRegister::PointWrap);
 
 		DrawTriangles(3, 0);
+
+		if (isScaled)
+			_graphicsDevice->BindSamplers(g_GameFlow->IsPointFilterEnabled());
 
 		_doingFullscreenPass = false;
 	}
@@ -342,13 +357,13 @@ namespace TEN::Renderer
 		SetCullMode(CullMode::CounterClockwise, true);
 		SetDepthState(DepthState::Write, true);
 
-		RendererViewport viewport = { 0, 0, (int)( _graphicsDevice->GetScreenWidth() / GLOW_DOWNSCALE_FACTOR), (int)( _graphicsDevice->GetScreenHeight() / GLOW_DOWNSCALE_FACTOR), 0.0f, 1.0f };
+		RendererViewport viewport = { 0, 0, (int)(_drawSize.x / GLOW_DOWNSCALE_FACTOR), (int)(_drawSize.y / GLOW_DOWNSCALE_FACTOR), 0.0f, 1.0f };
 		_graphicsDevice->SetViewport(viewport);
 		_graphicsDevice->SetScissor(viewport);
 
 		_shaders.Bind(Shader::PostProcess);
 
-		_stPostProcessBuffer.ViewportSize = Vector2i( _graphicsDevice->GetScreenWidth(),  _graphicsDevice->GetScreenHeight());
+		_stPostProcessBuffer.ViewportSize = _drawSize;
 
 		_graphicsDevice->SetPrimitiveType(PrimitiveType::TriangleList);
 		_graphicsDevice->SetInputLayout(_fullScreenVertexInputLayout.get());
@@ -369,7 +384,7 @@ namespace TEN::Renderer
 		// Blur
 		_shaders.Bind(Shader::Blur);
 
-		_stPostProcessBuffer.TexelSize = Vector2(1.0f / ( _graphicsDevice->GetScreenWidth() / GLOW_DOWNSCALE_FACTOR), 1.0f / ( _graphicsDevice->GetScreenHeight() / GLOW_DOWNSCALE_FACTOR));
+		_stPostProcessBuffer.TexelSize = Vector2(1.0f / (_drawSize.x / GLOW_DOWNSCALE_FACTOR), 1.0f / (_drawSize.y / GLOW_DOWNSCALE_FACTOR));
 		_stPostProcessBuffer.BlurSigma = GLOW_BLUR_SIGMA;
 		_stPostProcessBuffer.BlurRadius = GLOW_BLUR_RADIUS;
 

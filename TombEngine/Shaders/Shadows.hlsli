@@ -88,12 +88,59 @@ float3 DoBlobShadows(float3 worldPos, float3 lighting)
     return lighting * saturate(1.0f - (1.0f - shadowFactor) * (SHADOW_INTENSITY * 0.5f));
 }
 
+// Basic PCF filtering: the average of 5 x 5 samples, a texel apart, each filtered between 4 texels.
+float SampleShadow(float2 uv, int face, float depth)
+{
+    float sum = 0.0f;
+
+#ifdef TENWEB_SAMPLE_CMP
+    // WebGL can't compare the texels of a color texture by itself. The samples lie a texel apart and share
+    // most of theirs: each of the 6 x 6 is read once, with its weight in the sum, instead of 100 reads.
+    float2 position = uv * ShadowMapSize - 0.5f;
+    float2 corner = floor(position);
+    float2 weight = position - corner;
+    int2 texel = int2(corner) - int(SHADOW_BLUR);
+    const int last = 2 * int(SHADOW_BLUR) + 1;
+
+    for (int y = 0; y <= last; y++)
+    {
+        float row = 0.0f;
+        for (int x = 0; x <= last; x++)
+        {
+            int2 place = clamp(texel + int2(x, y), 0, ShadowMapSize - 1);
+            float isLit = step(depth, ShadowMap.Load(int4(place, face, 0)).r);
+            row += isLit * (x == 0 ? 1.0f - weight.x : (x == last ? weight.x : 1.0f));
+        }
+
+        sum += row * (y == 0 ? 1.0f - weight.y : (y == last ? weight.y : 1.0f));
+    }
+#else
+    for (float y = -SHADOW_BLUR; y <= SHADOW_BLUR; y += 1.0)
+    {
+        for (float x = -SHADOW_BLUR; x <= SHADOW_BLUR; x += 1.0)
+            sum += ShadowMap.SampleCmpLevelZero(ShadowMapSampler, float3(uv + TexOffset(x, y), face), depth);
+    }
+#endif
+
+    return sum / ((2.0f * SHADOW_BLUR + 1.0f) * (2.0f * SHADOW_BLUR + 1.0f));
+}
+
 float3 DoShadow(float3 worldPos, float3 normal, float3 lighting, float bias)
 {
     if (!CastShadows)
         return lighting;
 
     if (BlendMode != BLENDMODE_OPAQUE && BlendMode != BLENDMODE_ALPHATEST && BlendMode != BLENDMODE_ALPHABLEND)	
+        return lighting;
+
+    // No shadow where the light itself doesn't reach.
+    float lightFactor = 0.0f;
+    if (Light.Type == LT_POINT)
+        lightFactor = Luma(DoPointLight(worldPos, normal, Light, true));
+    else if (Light.Type == LT_SPOT)
+        lightFactor = Luma(DoSpotLight(worldPos, normal, Light, true));
+
+    if (lightFactor <= 0.0f)
         return lighting;
 
     float shadowFactor = 1.0f;
@@ -118,32 +165,10 @@ float3 DoShadow(float3 worldPos, float3 normal, float3 lighting, float bias)
             lightClipSpace.x = lightClipSpace.x / 2 + 0.5;
             lightClipSpace.y = lightClipSpace.y / -2 + 0.5;
 
-            float sum = 0;
-            float samples = 0;
-
-            // Perform basic PCF filtering
-            for (float y = -SHADOW_BLUR; y <= SHADOW_BLUR; y += 1.0)
-            {
-                for (float x = -SHADOW_BLUR; x <= SHADOW_BLUR; x += 1.0)
-                {
-                    sum += ShadowMap.SampleCmpLevelZero(ShadowMapSampler, float3(lightClipSpace.xy + TexOffset(x, y), i), lightClipSpace.z);
-                    samples += 1.0;
-                }
-            }
-
-            shadowFactor = lerp(shadowFactor, sum / samples, facingFactor * insideLightBounds);
+            float shadow = SampleShadow(lightClipSpace.xy, i, lightClipSpace.z);
+            shadowFactor = lerp(shadowFactor, shadow, facingFactor * insideLightBounds);
         }
     }
 
-    float isPoint = step(0.5f, Light.Type == LT_POINT); // 1.0 if LT_POINT, 0.0 otherwise
-    float isSpot  = step(0.5f, Light.Type == LT_SPOT);  // 1.0 if LT_SPOT,  0.0 otherwise
-    float isOther = 1.0 - (isPoint + isSpot); // 1.0 if neither LT_POINT nor LT_SPOT
-
-    float pointFactor = Luma(DoPointLight(worldPos, normal, Light, true));
-    float spotFactor  = Luma(DoSpotLight(worldPos, normal, Light, true));
-
-    float3 pointShadow = lighting * saturate(1.0f - (1.0f - shadowFactor) * SHADOW_INTENSITY * pointFactor);
-    float3 spotShadow  = lighting * saturate(1.0f - (1.0f - shadowFactor) * SHADOW_INTENSITY * spotFactor );
-
-    return pointShadow * isPoint + spotShadow * isSpot + lighting * isOther;
+    return lighting * saturate(1.0f - (1.0f - shadowFactor) * SHADOW_INTENSITY * lightFactor);
 }

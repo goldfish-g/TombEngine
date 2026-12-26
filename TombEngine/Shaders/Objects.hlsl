@@ -63,7 +63,7 @@ PixelShaderInput VS(VertexShaderInput input, uint InstanceID : SV_InstanceID)
 	}
 	else
 	{
-		float4x4 blended = BlendBoneMatrices(input, Bones, Skinned == 3);
+		float4x4 blended = BlendBoneMatrices(input, Skinned == 3);
 		world = mul(blended, Objects[InstanceID].World);
 	}
 
@@ -137,21 +137,24 @@ PixelShaderOutput PS(PixelShaderInput input)
 	float3 instanceColor = Objects[input.InstanceID].Color.xyz;
 	float3 ambient       = Objects[input.InstanceID].AmbientLight.xyz;
 
-	float3 color = (mode == 0) ?
-		CombineLights(
-			ModulateColor(ambient),
-			ModulateColor(input.Color.xyz * instanceColor),
-			tex.xyz,
-			input.WorldPosition,
-			normal,
-			input.Sheen,
-			Objects[input.InstanceID].Lights,
-			numLights,
-			input.FogBulbs.w,
-			emissive,
-			specular,
-			roughness) :
-		StaticLight(ModulateColor(input.Color.xyz * instanceColor), tex.xyz, input.FogBulbs.w, emissive);
+	float3 vertexColor = ModulateColor(input.Color.xyz * instanceColor);
+	float3 color;
+	if (mode == 0)
+	{
+		// Reads each light where it is: given to a function, all of them would be copied several times
+		// for each in the browser, whose shader compiler leaves such copies in.
+		LightSum sum = (LightSum)0;
+		int lightTypeMask = numLights & ~LT_MASK;
+		int lightCount = numLights & LT_MASK;
+		for (int i = 0; i < lightCount; i++)
+			AddLight(sum, Objects[input.InstanceID].Lights[i], lightTypeMask, input.WorldPosition, normal, input.Sheen, specular, roughness);
+
+		color = CombineLights(sum, ModulateColor(ambient), vertexColor, tex.xyz, input.FogBulbs.w, emissive);
+	}
+	else
+	{
+		color = StaticLight(vertexColor, tex.xyz, input.FogBulbs.w, emissive);
+	}
 
 	// Only items set the SHADOWABLE_MASK bit packed into NumLights. Statics, effects and swarm
 	// objects never receive shadows, so skip shadow map sampling for them entirely. The branch

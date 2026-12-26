@@ -385,51 +385,51 @@ float4 DoFogBulbsForSky(float3 pos)
 	return fog;
 }
 
-float3 CombineLights(float3 ambient, float3 vertex, float3 tex, float3 pos, float3 normal, float sheen,
-	const ShaderLight lights[MAX_LIGHTS_PER_ITEM], int numLights, float fogBulbsDensity, float3 emissive, float specular, float roughness)
+// What the lights of an object add up to.
+struct LightSum
 {
-	float3 diffuse = 0;
-	float3 shadow  = 0;
-	float3 spec    = 0;
+	float3 Diffuse;
+	float3 Shadow;
+	float3 Specular;
+};
 
-	int lightTypeMask = (numLights & ~LT_MASK);
-	numLights = numLights & LT_MASK;
-
-	for (int i = 0; i < numLights; i++)
+void AddLight(inout LightSum sum, ShaderLight light, int lightTypeMask, float3 pos, float3 normal, float sheen, float specular, float roughness)
+{
+	if (lightTypeMask & LT_MASK_SUN)
 	{
-		if (lightTypeMask & LT_MASK_SUN)
-		{
-			float isSun = step(0.5f, float(lights[i].Type == LT_SUN));
-			diffuse += isSun * ModulateColor(DoDirectionalLight(pos, normal, lights[i]));
-			spec += isSun * ModulateColor(DoSpecularSun(normal, lights[i], sheen, specular, roughness));
-		}
-
-		if (lightTypeMask & LT_MASK_POINT)
-		{
-			float isPoint = step(0.5f, float(lights[i].Type == LT_POINT));
-			diffuse += isPoint * ModulateColor(DoPointLight(pos, normal, lights[i]));
-			spec += isPoint * ModulateColor(DoSpecularPoint(pos, normal, lights[i], sheen, specular, roughness));
-		}
-
-		if (lightTypeMask & LT_MASK_SPOT)
-		{
-			float isSpot = step(0.5f, float(lights[i].Type == LT_SPOT));
-			diffuse += isSpot * ModulateColor(DoSpotLight(pos, normal, lights[i]));
-			spec += isSpot * ModulateColor(DoSpecularSpot(pos, normal, lights[i], sheen, specular, roughness));
-		}
-
-		if (lightTypeMask & LT_MASK_SHADOW)
-		{
-			float isShadow = step(0.5f, float(lights[i].Type == LT_SHADOW));
-			shadow += isShadow * ModulateColor(DoShadowLight(pos, normal, lights[i]));
-		}
+		float isSun = step(0.5f, float(light.Type == LT_SUN));
+		sum.Diffuse += isSun * ModulateColor(DoDirectionalLight(pos, normal, light));
+		sum.Specular += isSun * ModulateColor(DoSpecularSun(normal, light, sheen, specular, roughness));
 	}
 
-	shadow = saturate(shadow);
-	diffuse *= tex;
+	if (lightTypeMask & LT_MASK_POINT)
+	{
+		float isPoint = step(0.5f, float(light.Type == LT_POINT));
+		sum.Diffuse += isPoint * ModulateColor(DoPointLight(pos, normal, light));
+		sum.Specular += isPoint * ModulateColor(DoSpecularPoint(pos, normal, light, sheen, specular, roughness));
+	}
+
+	if (lightTypeMask & LT_MASK_SPOT)
+	{
+		float isSpot = step(0.5f, float(light.Type == LT_SPOT));
+		sum.Diffuse += isSpot * ModulateColor(DoSpotLight(pos, normal, light));
+		sum.Specular += isSpot * ModulateColor(DoSpecularSpot(pos, normal, light, sheen, specular, roughness));
+	}
+
+	if (lightTypeMask & LT_MASK_SHADOW)
+	{
+		float isShadow = step(0.5f, float(light.Type == LT_SHADOW));
+		sum.Shadow += isShadow * ModulateColor(DoShadowLight(pos, normal, light));
+	}
+}
+
+float3 CombineLights(LightSum sum, float3 ambient, float3 vertex, float3 tex, float fogBulbsDensity, float3 emissive)
+{
+	float3 shadow = saturate(sum.Shadow);
+	float3 diffuse = sum.Diffuse * tex;
 
 	float3 ambTex = (ambient - shadow) * tex;
-	float3 combined = ambTex + diffuse + spec + emissive;
+	float3 combined = ambTex + diffuse + sum.Specular + emissive;
 
 	combined -= float3(fogBulbsDensity, fogBulbsDensity, fogBulbsDensity);
 	

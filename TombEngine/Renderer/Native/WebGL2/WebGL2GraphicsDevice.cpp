@@ -12,6 +12,7 @@
 #include "Renderer/Native/WebGL2/WebGL2SpriteFont.h"
 #include "Specific/configuration.h"
 #include "Specific/EngineMain.h"
+#include "Specific/Platform/Web/CanvasWeb.h"
 
 namespace TEN::Renderer::Native::WebGL2
 {
@@ -194,6 +195,8 @@ namespace TEN::Renderer::Native::WebGL2
     WebGL2StructuredBuffer::~WebGL2StructuredBuffer()
     {
         _device->ReleaseTexture(_native);
+        for (auto& [key, contents] : _contents)
+            _device->ReleaseTexture(contents);
     }
 
     WebGL2InputLayout::WebGL2InputLayout(WebGL2GraphicsDevice* device, NativeInputLayout* native) :
@@ -259,16 +262,71 @@ namespace TEN::Renderer::Native::WebGL2
             _instance = nullptr;
     }
 
-    void WebGL2GraphicsDevice::ExecuteFrame()
+    bool WebGL2GraphicsDevice::ExecuteFrame()
     {
-        _queue.ExecutePendingFrame();
+        return _queue.ExecutePendingFrame();
     }
 
-    void ExecuteBrowserFrame()
+    // Set while the page draws the frames itself (see TENWebHoldFrames).
+    static bool AreFramesHeld = false;
+
+    // The browser takes the graphics away where the device runs short of memory, among other
+    // reasons. Nothing made for the chip is left then, and a command that asks for something gets
+    // null. The page gets the event webglcontextlost, and starts the engine anew.
+    static bool AreGraphicsLost()
+    {
+        return emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context());
+    }
+
+    void ExecuteBrowserFrame(float smallestSceneScale)
     {
         auto* device = WebGL2GraphicsDevice::GetInstance();
-        if (device != nullptr)
-            device->ExecuteFrame();
+        if (device == nullptr || AreGraphicsLost())
+            return;
+
+        auto& sceneScale = device->GetSceneScaleControl();
+        sceneScale.SetSmallestScale(smallestSceneScale);
+        sceneScale.SetFrameTime(1000.0 / (g_Configuration.EnableHighFramerate ? 60 : 30));
+
+        if (AreFramesHeld)
+        {
+            sceneScale.Pause();
+            return;
+        }
+
+        double now = emscripten_get_now();
+        bool hasFrame = device->ExecuteFrame();
+        double refreshTime = EM_ASM_DOUBLE({ return document.timeline ? document.timeline.currentTime : performance.now(); });
+        sceneScale.OnRefresh(now, refreshTime, hasFrame, device->GetFrameReadyTime());
+    }
+
+    float WebGL2GraphicsDevice::GetSceneScale()
+    {
+        return _sceneScale.GetScale();
+    }
+
+    float WebGL2GraphicsDevice::GetSmallestSceneScale()
+    {
+        return _sceneScale.GetSmallestScale();
+    }
+
+    void WebGL2GraphicsDevice::SetDrawnSceneScale(float scale)
+    {
+        auto* control = &_sceneScale;
+        RecordState([control, scale]() { control->OnSceneDrawn(scale); });
+    }
+
+    void WebGL2GraphicsDevice::SetUsedSize(ITextureBase* texture, int width, int height)
+    {
+        auto* executor = &_executor;
+        auto* native = GetNative(texture);
+        RecordState([executor, native, width, height]() { executor->SetUsedSize(native, width, height); });
+    }
+
+    void WebGL2GraphicsDevice::SetAlwaysFiltered(ITextureBase* texture)
+    {
+        auto* native = GetNative(texture);
+        Record([native]() { native->IsAlwaysFiltered = true; });
     }
 
     unsigned int WebGL2GraphicsDevice::GetPresentedFrameCount()
@@ -288,6 +346,30 @@ namespace TEN::Renderer::Native::WebGL2
 
         case 2:
             return _queue.GetWaitMilliseconds();
+
+        case FRAME_STAT_CONTROL_TIME:
+            return ControlPhaseTotalTime;
+
+        case FRAME_STAT_SCENE_SCALE:
+            return _sceneScale.GetScale();
+
+        case FRAME_STAT_CHIP_TIME:
+            return _sceneScale.GetChipTime();
+
+        case FRAME_STAT_SCENE_CHANGES:
+            return _sceneScale.ChangeCount;
+
+        case FRAME_STAT_HELD_SCALE:
+            return _sceneScale.GetHeldScale();
+
+        case FRAME_STAT_LATE_FRAMES:
+            return _sceneScale.LateByChip;
+
+        case FRAME_STAT_LATE_FRAMES + 1:
+            return _sceneScale.LateByEngine;
+
+        case FRAME_STAT_LATE_FRAMES + 2:
+            return _sceneScale.LateByPage;
 
         default:
             // The executor's counts (ExecutorCount) follow.
@@ -823,17 +905,31 @@ namespace TEN::Renderer::Native::WebGL2
 
     void WebGL2GraphicsDevice::UpdateConstantBuffer(IConstantBuffer* constantBuffer, void* data, int size)
     {
+        UpdateConstantBufferPart(constantBuffer, data, size, 0);
+    }
+
+    void WebGL2GraphicsDevice::UpdateConstantBufferPart(IConstantBuffer* constantBuffer, void* data, int size, int unread)
+    {
         auto* buffer = static_cast<WebGL2ConstantBuffer*>(constantBuffer);
         if (buffer == nullptr || data == nullptr)
             return;
 
         // As in Direct3D 11: a size copies only that much from the start.
         int bytes = (size > 0 && size < buffer->GetSize()) ? size : buffer->GetSize();
-        auto copy = std::vector<unsigned char>((unsigned char*)data, (unsigned char*)data + bytes);
 
         auto* native = buffer->GetNativeBuffer();
         auto* executor = &_executor;
-        RecordState([executor, native, copy = std::move(copy)]() mutable { executor->UpdateConstantBuffer(native, copy); });
+        if (_uploadsSingly)
+        {
+            auto copy = std::vector<unsigned char>((unsigned char*)data, (unsigned char*)data + bytes);
+            RecordState([executor, native, copy = std::move(copy)]() mutable { executor->UpdateConstantBuffer(native, copy); });
+            return;
+        }
+
+        _queue.RecordUniforms(native->Recorded, (const unsigned char*)data, unread, bytes, [=](int offset)
+        {
+            return [=]() { executor->UpdateConstantBuffer(native, offset, unread, bytes); };
+        });
     }
 
     void WebGL2GraphicsDevice::BindConstantBuffer(ShaderStage shaderStage, ConstantBufferRegister constantBufferType, IConstantBuffer* buffer)
@@ -869,25 +965,49 @@ namespace TEN::Renderer::Native::WebGL2
         int stride = structured->GetStride();
         int texelsPerElement = (stride + 15) / 16;
         int count = std::min(elementCount, structured->GetElementCount());
-        auto texels = std::vector<unsigned char>(count * texelsPerElement * 16);
+        auto texels = std::string(count * texelsPerElement * 16, '\0');
         for (int i = 0; i < count; i++)
             memcpy(texels.data() + i * texelsPerElement * 16, (const unsigned char*)data + i * stride, stride);
 
         auto* native = structured->GetNativeTexture();
-        int width = _shaders.GetDataTextureWidth();
-        Record([native, width, texels = std::move(texels)]()
+        auto* executor = &_executor;
+        auto& kept = structured->GetContents();
+        auto  it = kept.find(texels);
+        if (it == kept.end())
         {
+            // Of levels before, for the most part.
+            if (kept.size() >= STRUCTURED_CONTENTS_MAX)
+            {
+                Record([executor, native]() { executor->SetContents(native, nullptr); });
+                for (auto& [key, contents] : kept)
+                    ReleaseTexture(contents);
+
+                kept.clear();
+            }
+
+            // As the shaders read them: rows of that many texels.
             int texelCount = (int)texels.size() / 16;
-            int fullRows = texelCount / width;
-            int remainder = texelCount % width;
+            int rowWidth = _shaders.GetDataTextureWidth();
+            int height = (texelCount + rowWidth - 1) / rowWidth;
+            auto* contents = CreateNativeTexture(GL_TEXTURE_2D, SurfaceFormat::SF_RGBA32_Float, std::min(texelCount, rowWidth), height, 1, 1);
+            Record([contents, texels, texelCount, rowWidth]()
+            {
+                int fullRows = texelCount / rowWidth;
+                int remainder = texelCount % rowWidth;
 
-            BeginTextureUpload(GL_TEXTURE_2D, native->Texture);
-            if (fullRows > 0)
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, fullRows, GL_RGBA, GL_FLOAT, texels.data());
+                BeginTextureUpload(GL_TEXTURE_2D, contents->Texture);
+                if (fullRows > 0)
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rowWidth, fullRows, GL_RGBA, GL_FLOAT, texels.data());
 
-            if (remainder > 0)
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, fullRows, remainder, 1, GL_RGBA, GL_FLOAT, texels.data() + fullRows * width * 16);
-        });
+                if (remainder > 0)
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, fullRows, remainder, 1, GL_RGBA, GL_FLOAT, texels.data() + fullRows * rowWidth * 16);
+            });
+
+            it = kept.emplace(std::move(texels), contents).first;
+        }
+
+        auto* contents = it->second;
+        RecordState([executor, native, contents]() { executor->SetContents(native, contents); });
     }
 
     void WebGL2GraphicsDevice::BindStructuredBuffer(ShaderStage shaderStage, TextureRegister registerType, IStructuredBuffer* buffer)
@@ -1155,7 +1275,17 @@ namespace TEN::Renderer::Native::WebGL2
             _maxAnisotropy, maxBlockSize, _parallelShaderCompile), LogLevel::Info);
 
         _executor.Initialize(&_shaders, _floatLinear, _maxAnisotropy);
-        _queue.SetFlush(&Executor::FlushPendingDrawOf, &_executor);
+        _queue.SetHooks(_executor.GetListHooks());
+
+        // For a page to compare: &uploads=single, &scene=<percent> (see ten-web/play.html).
+        _uploadsSingly = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSingleUploads'] ? 1 : 0; });
+        _sceneScale.SetSmallestScale(TEN::Platform::GetCssPixelScale());
+        _sceneScale.SetFixedScale(MAIN_THREAD_EM_ASM_INT({ return Module['tenWebSceneScale'] || 0; }) / 100.0f);
+
+        // The page keeps what the game held the last time (TENWebGetFrameStat).
+        int firstScale = MAIN_THREAD_EM_ASM_INT({ return Module['tenWebFirstSceneScale'] || 0; });
+        if (firstScale > 0)
+            _sceneScale.SetFirstScale(firstScale / 100.0f);
     }
 
     void WebGL2GraphicsDevice::Initialize()
@@ -1185,7 +1315,6 @@ namespace TEN::Renderer::Native::WebGL2
         auto surface = CreateRenderSurface2D(width, height, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::Depth32);
         _backBuffer = GetNative(surface->GetRenderTarget());
 
-        Record([width, height]() { emscripten_set_canvas_element_size("#canvas", width, height); });
         return surface;
     }
 
@@ -1245,33 +1374,58 @@ namespace TEN::Renderer::Native::WebGL2
 
         // The program of a pair starts compiling now, while the level loads, rather than
         // when first drawn with, which stalled that frame.
-        if (shader->VertexStage != nullptr && shader->PixelStage != nullptr)
+        auto prepare = [this](const ShaderStageInfo* vertex, const ShaderStageInfo* pixel)
         {
-            auto* vertex = shader->VertexStage;
-            auto* pixel = shader->PixelStage;
             Record([this, vertex, pixel]() { _shaders.PrepareProgram(vertex, pixel); });
-        }
+        };
 
-        // SMAA gets the screen size as "float4(1.0 / W, 1.0 / H, W, H)".
-        auto metrics = request.Macros.find("SMAA_RT_METRICS");
-        if (metrics != request.Macros.end())
+        if (shader->VertexStage != nullptr && shader->PixelStage != nullptr)
+            prepare(shader->VertexStage, shader->PixelStage);
+
+        // So do those of stages loaded one by one, as far as every level draws with them.
+        struct StagePair { const char* VertexFile; const char* Vertex; const char* PixelFile; const char* Pixel; };
+        static constexpr StagePair PAIRS[] =
         {
-            auto numbers = std::vector<float>{};
-            auto pattern = std::regex("[0-9]+(\\.[0-9]+)?");
-            for (auto it = std::sregex_iterator(metrics->second.begin(), metrics->second.end(), pattern); it != std::sregex_iterator(); ++it)
-                numbers.push_back(std::stof(it->str()));
+            { "GBuffer", "Rooms", "GBuffer", "" },
+            { "GBuffer", "Objects", "GBuffer", "" },
+            { "Rooms", "", "Rooms", "" },
+            { "PostProcess", "", "SSAO", "" },
+            { "PostProcess", "", "SSAO", "Blur" },
+            { "PostProcess", "", "PostProcess", "Downscale" },
+            { "PostProcess", "", "PostProcess", "Blur" },
+            { "PostProcess", "", "PostProcess", "GlowCombine" },
+            { "PostProcess", "", "PostProcess", "FinalPass" },
+            { "PostProcess", "", "FXAA", "" },
+            { "SMAA", "EdgeDetection", "SMAA", "ColorEdgeDetection" },
+            { "HUD", "", "HUD", "ColoredHUD" },
+            { "HUD", "", "HUD", "TexturedHUD" },
+            { "HUD", "", "HUD", "TexturedHUDBar" }
+        };
 
-            if (numbers.size() >= 2)
-            {
-                float width = numbers[numbers.size() - 2];
-                float height = numbers[numbers.size() - 1];
-                shader->HasSmaaMetrics = true;
-                shader->SmaaMetrics[0] = 1.0f / width;
-                shader->SmaaMetrics[1] = 1.0f / height;
-                shader->SmaaMetrics[2] = width;
-                shader->SmaaMetrics[3] = height;
-            }
+        auto lock = std::lock_guard<std::mutex>(_shaderMutex);
+        auto name = request.FileName + "|" + request.EntryPoint;
+        if (shader->VertexStage != nullptr)
+            _loadedStages["VS|" + name] = shader->VertexStage;
+
+        if (shader->PixelStage != nullptr)
+            _loadedStages["PS|" + name] = shader->PixelStage;
+
+        for (const auto& pair : PAIRS)
+        {
+            auto vertexName = std::string(pair.VertexFile) + "|" + pair.Vertex;
+            auto pixelName = std::string(pair.PixelFile) + "|" + pair.Pixel;
+            if (name != vertexName && name != pixelName)
+                continue;
+
+            auto vertex = _loadedStages.find("VS|" + vertexName);
+            auto pixel = _loadedStages.find("PS|" + pixelName);
+            if (vertex != _loadedStages.end() && pixel != _loadedStages.end())
+                prepare(vertex->second, pixel->second);
         }
+
+        // SMAA is compiled for a screen size on Windows. Here it is told that of the viewport when
+        // bound, which changes while the game runs (see BindShader).
+        shader->HasSmaaMetrics = (request.Macros.find("SMAA_RT_METRICS") != request.Macros.end());
 
         return shader;
     }
@@ -1298,7 +1452,7 @@ namespace TEN::Renderer::Native::WebGL2
             return;
         }
 
-        auto metrics = std::array<float, 4>{ webShader->SmaaMetrics[0], webShader->SmaaMetrics[1], webShader->SmaaMetrics[2], webShader->SmaaMetrics[3] };
+        auto metrics = std::array<float, 4>{ 1.0f / _viewportSize.x, 1.0f / _viewportSize.y, (float)_viewportSize.x, (float)_viewportSize.y };
         bool hasMetrics = webShader->HasSmaaMetrics;
 
         if (shaderStage == ShaderStage::VertexShader && (webShader->VertexStage != nullptr || forceNull))
@@ -1346,6 +1500,7 @@ namespace TEN::Renderer::Native::WebGL2
     void WebGL2GraphicsDevice::SetViewport(RendererViewport viewport)
     {
         auto* executor = &_executor;
+        _viewportSize = Vector2i(viewport.Width, viewport.Height);
         RecordState([executor, viewport]() { executor->SetViewport(viewport); });
     }
 
@@ -1402,11 +1557,41 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned int TENWebGetFrameCount()
 // Where frames take their time, totals since the start, for a page to report: 0 the main
 // thread's milliseconds running frames, 1 the commands it ran, 2 the milliseconds the engine
 // waited for it to finish a frame before handing over the next; from 3, the executor's
-// counts of WebGL work in the order of ExecutorCount.
+// counts of WebGL work in the order of ExecutorCount; 20 the milliseconds of game logic.
 extern "C" EMSCRIPTEN_KEEPALIVE double TENWebGetFrameStat(int stat)
 {
     auto* device = TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance();
     return (device != nullptr) ? device->GetFrameStat(stat) : 0.0;
+}
+
+// For a page that measures how fast the engine can draw: while it holds the frames, the
+// display's refresh draws none, and the page draws each with TENWebDrawFrame, which returns
+// whether there was one. The engine records the next as soon as one is drawn, so it goes as
+// fast as the page draws.
+extern "C" EMSCRIPTEN_KEEPALIVE void TENWebHoldFrames(int hold)
+{
+    TEN::Renderer::Native::WebGL2::AreFramesHeld = (hold != 0);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int TENWebDrawFrame()
+{
+    using namespace TEN::Renderer::Native::WebGL2;
+
+    auto* device = WebGL2GraphicsDevice::GetInstance();
+    return (device != nullptr && !AreGraphicsLost() && device->ExecuteFrame()) ? 1 : 0;
+}
+
+// Also to measure: 0 ambient occlusion on or off, 1 the antialiasing (AntialiasingMode), as the
+// display settings set them but for this run only; 2 the share of the screen's width and height
+// the 3D scene is drawn at, in thousandths, 0 as the engine chooses.
+extern "C" EMSCRIPTEN_KEEPALIVE void TENWebSetGraphicsOption(int option, int value)
+{
+    if (option == 0)
+        g_Configuration.EnableAmbientOcclusion = (value != 0);
+    else if (option == 1)
+        g_Configuration.AntialiasingMode = (AntialiasingMode)value;
+    else if (option == 2 && TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance() != nullptr)
+        TEN::Renderer::Native::WebGL2::WebGL2GraphicsDevice::GetInstance()->GetSceneScaleControl().SetFixedScale(value / 1000.0f);
 }
 
 #endif

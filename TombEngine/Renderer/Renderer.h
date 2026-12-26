@@ -118,6 +118,9 @@ namespace TEN::Renderer
 		std::unique_ptr<IRenderSurface2D> _skyboxRenderTarget;
 		std::unique_ptr<IRenderSurface2D> _backBuffer;
 
+		Vector2i _drawSize		= Vector2i::Zero; // What is drawn at: the 3D scene's size while it is drawn, else the screen's (see SetDrawSize).
+		Vector2i _occlusionSize = Vector2i::Zero; // What ambient occlusion is drawn at for it.
+
 		// Constant buffers
 
 		RenderView _gameCamera;
@@ -216,6 +219,7 @@ namespace TEN::Renderer
 		int _frozenLightCount = NO_VALUE;
 		std::vector<RendererLight> _dynamicLights[2];
 		RendererLight* _shadowLight;
+		bool _hasShadowCasters = false;
 
 		// Lines
 
@@ -497,6 +501,7 @@ namespace TEN::Renderer
 		void RenderOptionsMenu(Menu menu, int initialY);
 		void RenderNewInventory();
 		void RenderBlobShadows(RenderView& renderView);
+		bool IsInShadowLightReach(const RendererItem& item, const Vector3& lightPos);
 		void RenderShadowMap(RendererItem* item, RenderView& view);
 		void RenderItemShadows(RenderView& renderView);
 		void SetBlendMode(BlendMode blendMode, bool force = false);
@@ -566,6 +571,9 @@ namespace TEN::Renderer
 		void InitializePostProcess();
 		void CreateSSAONoiseTexture();
 		void InitializeSMAA();
+		Vector2i GetSceneSize() const;
+		Vector2i GetOcclusionSize(const Vector2i& sceneSize) const;
+		void SetDrawSize(const Vector2i& size);
 		void SetupAnimatedTextures(const RendererBucket& bucket);
 		std::unique_ptr<ITexture2D> CreateDefaultTexture(std::vector<unsigned char> color);
 		std::optional<Vector2> ProjectDisplayItemPointToScreen(const Vector3& worldPos) const;
@@ -646,7 +654,12 @@ namespace TEN::Renderer
         template <typename CBuff>
         inline void UpdateConstantBuffer(CBuff* data, IConstantBuffer* cb, int size = 0) noexcept
 		{
-			_graphicsDevice->UpdateConstantBuffer(cb, data, size);
+			// Static objects have no bones, 2 KB of what each of thousands of draws would upload.
+			int unread = 0;
+			if constexpr (std::is_same_v<CBuff, CObjectsBuffer>)
+				unread = (data->Skinned == (int)SkinningMode::Static) ? (int)offsetof(CObjectsBuffer, Skinned) : 0;
+
+			_graphicsDevice->UpdateConstantBufferPart(cb, data, size, unread);
 			_numConstantBufferUpdates++;
             _numConstantBufferBytes += (size > 0 && size < (int)sizeof(CBuff)) ? size : (int)sizeof(CBuff);
 		}

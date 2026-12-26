@@ -24,4 +24,72 @@ cbuffer CBObjects : register(b3)
     Object   Objects[INSTANCED_STATIC_MESH_BUCKET_SIZE];
 };
 
+// Reads the bones where they are: given to a function, all of them would be copied for each vertex
+// in the browser, whose shader compiler leaves such copies in.
+float4x4 BlendBoneMatrices(VertexShaderInput input, bool onlyRotation)
+{
+	if (onlyRotation)
+	{
+		float4 blendedQuat = float4(0, 0, 0, 0);
+		float3 blendedTranslation = float3(0, 0, 0);
+
+		[unroll]
+		for (int i = 0; i < MAX_BONE_WEIGHTS; ++i)
+		{
+			float w = float(input.BoneWeight[i]) / 255.0f;
+			int index = input.BoneIndex[i];
+			float4x4 bone = Bones[index];
+
+			float3x3 rot = (float3x3)bone;
+			float4 q = RotationMatrixToQuaternion(rot);
+
+			// Ensure shortest path for interpolation (flip if dot < 0)
+			float dotPrev = dot(blendedQuat, q);
+			q *= sign(dotPrev + 1e-5f); // Avoid zero dot product flip
+
+			blendedQuat += q * w;
+		}
+
+		blendedQuat = normalize(blendedQuat);
+		float3x3 finalRot = QuaternionToRotationMatrix(blendedQuat);
+
+		float4x4 result = float4x4(
+			float4(finalRot[0], 0.0f),
+			float4(finalRot[1], 0.0f),
+			float4(finalRot[2], 0.0f),
+			float4(Bones[input.BoneIndex[0]][3].xyz, 1.0f)
+		);
+
+		return result;
+	}
+	else
+	{
+		float totalWeight = 0.0f;
+		[unroll]
+		for (int i = 0; i < MAX_BONE_WEIGHTS; ++i)
+			totalWeight += float(input.BoneWeight[i]) / 255.0f;
+
+		// Avoid divide-by-zero and excessive weights
+		if (totalWeight < EPSILON)
+			return Bones[input.BoneIndex[0]];
+
+		float4x4 blendedMatrix = (float4x4)0;
+
+		[unroll]
+		for (int i = 0; i < MAX_BONE_WEIGHTS; ++i)
+		{
+			float w = (float(input.BoneWeight[i]) / 255.0f) / totalWeight; // Normalize weights
+			blendedMatrix += Bones[input.BoneIndex[i]] * w;
+		}
+
+		// Remove artifacts
+		blendedMatrix[0].w = 0.0f;
+		blendedMatrix[1].w = 0.0f;
+		blendedMatrix[2].w = 0.0f;
+		blendedMatrix[3].w = 1.0f;
+
+		return blendedMatrix;
+	}
+}
+
 #endif // CBOBJECTS_HLSLI

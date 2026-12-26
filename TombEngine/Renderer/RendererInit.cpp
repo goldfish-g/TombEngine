@@ -304,6 +304,7 @@ namespace TEN::Renderer
 		SAFE_DELETE(_SMAABlendRenderTarget);
 		
 		_backBuffer = _graphicsDevice->InitializeSwapChain(w, h);
+		_drawSize = Vector2i(w, h);
 		                
 		_renderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::Depth32);
 
@@ -319,9 +320,11 @@ namespace TEN::Renderer
 		_normalsAndMaterialIndexRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
 		_emissiveAndRoughnessRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
 
-		_SSAORenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
-		_SSAOBlurredRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
-		TENLog(fmt::format("SSAO: {}x{}, 64 samples, bilateral 5x5.", w, h), LogLevel::Info);
+		_occlusionSize = GetOcclusionSize(_drawSize);
+		_SSAORenderTarget = _graphicsDevice->CreateRenderSurface2D(_occlusionSize.x, _occlusionSize.y, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_SSAOBlurredRenderTarget = _graphicsDevice->CreateRenderSurface2D(_occlusionSize.x, _occlusionSize.y, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
+		_graphicsDevice->SetAlwaysFiltered(_SSAOBlurredRenderTarget->GetRenderTarget());
+		TENLog(fmt::format("SSAO: {}x{}, 64 samples, bilateral 5x5.", _occlusionSize.x, _occlusionSize.y), LogLevel::Info);
 
 		int downscaledW = (w + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
 		int downscaledH = (h + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
@@ -366,6 +369,77 @@ namespace TEN::Renderer
 		// target size and SetFullScreen() would recenter/raise the window mid-drag.
 		if (resyncWindow)
 			SetFullScreen();
+	}
+
+	// Ambient occlusion takes 64 samples a pixel, most of what a scene of few objects costs on a phone,
+	// and is blurred after. On screens of many small pixels it is drawn at half the scene's width and
+	// height, but at no fewer pixels than a scene ever has there. Where that is as many as the screen
+	// has, as on most desktops, it is drawn at the scene's size as ever.
+	Vector2i Renderer::GetOcclusionSize(const Vector2i& sceneSize) const
+	{
+		float smallestScale = _graphicsDevice->GetSmallestSceneScale();
+		return Vector2i(
+			std::min(sceneSize.x, std::max((sceneSize.x + 1) / 2, (int)round(_graphicsDevice->GetScreenWidth() * smallestScale))),
+			std::min(sceneSize.y, std::max((sceneSize.y + 1) / 2, (int)round(_graphicsDevice->GetScreenHeight() * smallestScale))));
+	}
+
+	// The size to draw the 3D scene at: the screen's, or fewer pixels where the graphics device asks for them.
+	Vector2i Renderer::GetSceneSize() const
+	{
+		// Half and a quarter of it are whole pixels.
+		constexpr auto STEP = 4;
+
+		auto  screenSize = Vector2i(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
+		float scale		 = _graphicsDevice->GetSceneScale();
+		if (scale >= 1.0f)
+			return screenSize;
+
+		auto getPart = [&](int size)
+		{
+			return std::clamp((int)round(size * scale / STEP) * STEP, std::min(STEP, size), size);
+		};
+		return Vector2i(getPart(screenSize.x), getPart(screenSize.y));
+	}
+
+	// Has what is drawn from here on take that size: the screen's, or for a 3D scene of fewer pixels a
+	// part of the surfaces it is drawn to, from their first pixel on. The final pass then scales the
+	// picture up, and everything in 2D is drawn on it at the screen's size. Creating surfaces of another
+	// size instead made browsers skip a few frames at each change.
+	void Renderer::SetDrawSize(const Vector2i& size)
+	{
+		if (size == _drawSize)
+			return;
+
+		auto setUsedSize = [&](const std::unique_ptr<IRenderSurface2D>& surface, int width, int height)
+		{
+			_graphicsDevice->SetUsedSize(surface->GetRenderTarget(), width, height);
+		};
+
+		_drawSize = size;
+		for (const auto* surface : { &_renderTarget, &_postProcessRenderTarget[0], &_postProcessRenderTarget[1], &_depthRenderTarget,
+									 &_normalsAndMaterialIndexRenderTarget, &_emissiveAndRoughnessRenderTarget,
+									 &_SMAASceneRenderTarget, &_SMAAEdgesRenderTarget, &_SMAABlendRenderTarget })
+		{
+			setUsedSize(*surface, size.x, size.y);
+		}
+
+		_occlusionSize = GetOcclusionSize(size);
+		setUsedSize(_SSAORenderTarget, _occlusionSize.x, _occlusionSize.y);
+		setUsedSize(_SSAOBlurredRenderTarget, _occlusionSize.x, _occlusionSize.y);
+
+		int halfWidth  = (size.x + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
+		int halfHeight = (size.y + POSTPROCESS_DOWNSCALE_FACTOR - 1) / POSTPROCESS_DOWNSCALE_FACTOR;
+		_distortionViewport = { 0, 0, halfWidth, halfHeight, 0.0f, 1.0f };
+		_dofViewport = _distortionViewport;
+		setUsedSize(_distortionRenderTarget, halfWidth, halfHeight);
+		for (const auto& surface : _dofRenderTarget)
+			setUsedSize(surface, halfWidth, halfHeight);
+
+		for (const auto& surface : _glowRenderTarget)
+		{
+			setUsedSize(surface, (size.x + GLOW_DOWNSCALE_FACTOR - 1) / GLOW_DOWNSCALE_FACTOR,
+						(size.y + GLOW_DOWNSCALE_FACTOR - 1) / GLOW_DOWNSCALE_FACTOR);
+		}
 	}
 
 	void Renderer::InitializeSMAA()
@@ -450,8 +524,10 @@ namespace TEN::Renderer
 			SDL_SetWindowAlwaysOnTop(window, false);
 			SDL_SetWindowBordered(window, true);
 
+#ifndef SDL_PLATFORM_EMSCRIPTEN // The page sizes and places the canvas.
 			SDL_SetWindowSize(window, _graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());
 			SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+#endif
 
 			SDL_RestoreWindow(window);
 			SDL_RaiseWindow(window);

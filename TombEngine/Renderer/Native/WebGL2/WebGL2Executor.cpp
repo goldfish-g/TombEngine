@@ -4,6 +4,7 @@
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
 #include <emscripten/em_asm.h>
+#include <emscripten/html5.h>
 
 #include "Specific/trutils.h"
 
@@ -43,6 +44,12 @@ namespace TEN::Renderer::Native::WebGL2
     void BindUniformBufferBase(int index, GLuint buffer)
     {
         glBindBufferBase(GL_UNIFORM_BUFFER, index, buffer);
+        BoundUniformBuffer = (GLint)buffer;
+    }
+
+    void BindUniformBufferRange(int index, GLuint buffer, int offset, int size)
+    {
+        glBindBufferRange(GL_UNIFORM_BUFFER, index, buffer, offset, size);
         BoundUniformBuffer = (GLint)buffer;
     }
 
@@ -450,6 +457,7 @@ void main()
             memcpy(_smaaMetrics, smaaMetrics, sizeof(_smaaMetrics));
             memcpy(_smaaBuffer.Data.data(), _smaaMetrics, sizeof(_smaaMetrics));
             _smaaBuffer.Version++;
+            _smaaBuffer.DirtyBytes = sizeof(_smaaMetrics);
         }
     }
 
@@ -628,10 +636,9 @@ void main()
                 glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, depth->Texture, 0);
         }
 
-        auto status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        if (status != GL_FRAMEBUFFER_COMPLETE)
-            TENLog("WebGL framebuffer incomplete: " + std::to_string(status), LogLevel::Warning);
-
+        // Not asked whether it is complete: the answer waits until the browser has done all it was
+        // given before, which held up a level's first frame for some 0.4 s. Drawing to one that isn't
+        // is a WebGL error, which a page can ask for (see ten-web/glcheck.js).
         _framebuffers[key] = framebuffer;
         return framebuffer;
     }
@@ -810,6 +817,71 @@ void main()
         buffer.DirtyBytes = 0;
     }
 
+    void Executor::BeginList(const unsigned char* uniforms, int size)
+    {
+        _listUniforms = uniforms;
+        if (size == 0)
+            return;
+
+        _listUniformBuffer = (_listUniformBuffer + 1) % LIST_UNIFORM_BUFFERS;
+        auto& buffer = _listUniformBuffers[_listUniformBuffer];
+        auto& capacity = _listUniformBufferSizes[_listUniformBuffer];
+        if (buffer == 0)
+            glGenBuffers(1, &buffer);
+
+        BindUniformBufferTarget(buffer);
+
+        // The last contents may be shorter than the block a shader declares, all of which has to
+        // be there.
+        int needed = size + ZERO_UNIFORM_BUFFER_SIZE;
+        if (capacity < needed)
+        {
+            capacity = needed + needed / 2;
+            glBufferData(GL_UNIFORM_BUFFER, capacity, nullptr, GL_DYNAMIC_DRAW);
+        }
+
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, size, uniforms);
+        Counts[(int)ExecutorCount::BufferUploads]++;
+    }
+
+    void Executor::EndList()
+    {
+        // What the buffers were given last is theirs until they are given something else.
+        for (auto* buffer : _listConstantBuffers)
+        {
+            FetchFromList(*buffer);
+            buffer->ListOffset = NO_VALUE;
+        }
+
+        _listConstantBuffers.clear();
+        _listUniforms = nullptr;
+    }
+
+    CommandListHooks Executor::GetListHooks()
+    {
+        auto hooks = CommandListHooks{};
+        hooks.Context = this;
+        hooks.Begin	  = [](void* executor, const unsigned char* uniforms, int size) { ((Executor*)executor)->BeginList(uniforms, size); };
+        hooks.Flush	  = [](void* executor) { ((Executor*)executor)->FlushPendingDraw(); };
+        hooks.End	  = [](void* executor) { ((Executor*)executor)->EndList(); };
+        return hooks;
+    }
+
+    // Brings a buffer's own data up to the contents it was given last in the list that runs.
+    void Executor::FetchFromList(NativeConstantBuffer& buffer)
+    {
+        if (!buffer.IsDataBehind)
+            return;
+
+        if ((int)buffer.Data.size() < buffer.ListSize)
+            buffer.Data.resize(buffer.ListSize);
+
+        memcpy(buffer.Data.data() + buffer.ListUnread, _listUniforms + buffer.ListOffset + buffer.ListUnread, buffer.ListSize - buffer.ListUnread);
+        buffer.DirtyBytes = std::max(buffer.DirtyBytes, buffer.ListSize);
+        buffer.Version++;
+        buffer.IsDataBehind = false;
+    }
+
     void Executor::ApplyConstantBuffers(const Program& program)
     {
         for (const auto& block : program.Blocks)
@@ -821,17 +893,33 @@ void main()
                 buffer = _constantBuffers[block.StageIndex][block.Register];
 
             GLuint id = _zeroUniformBuffer;
-            if (buffer != nullptr && buffer->Buffer != 0)
+            int offset = NO_VALUE;
+            if (buffer != nullptr && buffer->ListOffset != NO_VALUE && block.Layout->IsIdentity)
             {
+                id = _listUniformBuffers[_listUniformBuffer];
+                offset = buffer->ListOffset;
+            }
+            else if (buffer != nullptr && buffer->Buffer != 0)
+            {
+                // Not given contents in this list, or in another layout than the shader reads.
+                FetchFromList(*buffer);
                 UploadConstantBuffer(*buffer, *block.Layout);
                 id = buffer->Buffer;
             }
 
-            if (_boundUniformBuffers[block.Register] != id)
+            int reg = block.Register;
+            int size = (offset != NO_VALUE) ? block.Layout->Size : 0;
+            if (_boundUniformBuffers[reg] != id || _boundUniformOffsets[reg] != offset || _boundUniformSizes[reg] != size)
             {
-                BindUniformBufferBase(block.Register, id);
+                if (offset != NO_VALUE)
+                    BindUniformBufferRange(reg, id, offset, size);
+                else
+                    BindUniformBufferBase(reg, id);
+
                 Counts[(int)ExecutorCount::BufferBinds]++;
-                _boundUniformBuffers[block.Register] = id;
+                _boundUniformBuffers[reg] = id;
+                _boundUniformOffsets[reg] = offset;
+                _boundUniformSizes[reg]	  = size;
             }
         }
     }
@@ -880,11 +968,69 @@ void main()
         return _depthTarget == resource;
     }
 
-    void Executor::ApplyTextures(const Program& program)
+    void Executor::SetUsedSize(NativeTexture* texture, int width, int height)
     {
-        for (const auto& unit : program.Units)
+        if (texture == nullptr)
+            return;
+
+        bool isWhole = (width >= texture->Width && height >= texture->Height);
+        width = isWhole ? 0 : std::clamp(width, 1, texture->Width);
+        height = isWhole ? 0 : std::clamp(height, 1, texture->Height);
+        if (texture->UsedWidth == width && texture->UsedHeight == height)
+            return;
+
+        FlushPendingDraw();
+        texture->UsedWidth = width;
+        texture->UsedHeight = height;
+    }
+
+    void Executor::SetContents(NativeTexture* texture, NativeTexture* contents)
+    {
+        if (texture->Contents == contents)
+            return;
+
+        FlushPendingDraw();
+        texture->Contents = contents;
+    }
+
+    void Executor::ApplyUsedPart(const Program& program, ProgramUnit& unit, const NativeTexture* texture, GLuint sampler)
+    {
+        float part[4];
+        SetWholeTexture(part);
+
+        if (texture != nullptr && texture->IsUsedInPart())
+        {
+            bool isRepeated = (sampler == _pointWrapSampler || sampler == _linearWrapSampler || sampler == _anisotropicWrapSampler);
+            float sign = isRepeated ? -1.0f : 1.0f;
+            part[0] = sign * texture->GetUsedWidth() / texture->Width;
+            part[1] = sign * texture->GetUsedHeight() / texture->Height;
+            part[2] = (texture->GetUsedWidth() - 0.5f) / texture->Width;
+            part[3] = (texture->GetUsedHeight() - 0.5f) / texture->Height;
+
+            if (unit.PartLocation < 0)
+            {
+                static auto told = std::set<const ShaderStageInfo*>{};
+                if (told.insert(program.Pixel).second)
+                    TENLog("WebGL shader " + program.Pixel->Key + " reads the whole of a texture used in part.", LogLevel::Warning);
+
+                return;
+            }
+        }
+
+        if (unit.PartLocation >= 0 && memcmp(part, unit.Part, sizeof(part)) != 0)
+        {
+            memcpy(unit.Part, part, sizeof(part));
+            glUniform4fv(unit.PartLocation, 1, part);
+        }
+    }
+
+    void Executor::ApplyTextures(Program& program)
+    {
+        for (auto& unit : program.Units)
         {
             auto* texture = _textures[unit.StageIndex][unit.TextureRegister];
+            if (texture != nullptr && texture->Contents != nullptr)
+                texture = texture->Contents;
 
             GLuint id = GetZeroTexture(unit.Target);
             bool isFloat32 = false;
@@ -903,6 +1049,11 @@ void main()
                 if (isFloat32 && !_floatLinear)
                     sampler = _pointSamplers[unit.SamplerRegister] ? _pointSamplers[unit.SamplerRegister] : _pointClampSampler;
             }
+
+            if (texture != nullptr && texture->IsAlwaysFiltered)
+                sampler = _linearClampSampler;
+
+            ApplyUsedPart(program, unit, texture, sampler);
 
             BindTextureUnit(unit.Unit, unit.Target, id, sampler);
         }
@@ -993,7 +1144,7 @@ void main()
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
-        glViewport(0, 0, view->Width, view->Height);
+        glViewport(0, 0, parent->GetUsedWidth(), parent->GetUsedHeight());
         glUseProgram(_srgbCopyProgram);
         SelectTextureUnit(0);
         glBindTexture(GL_TEXTURE_2D, parent->Texture);
@@ -1018,7 +1169,7 @@ void main()
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
-        glViewport(0, 0, target->Width, target->Height);
+        glViewport(0, 0, target->GetUsedWidth(), target->GetUsedHeight());
         glUseProgram(_depthCopyProgram);
         SelectTextureUnit(0);
         glBindTexture(GL_TEXTURE_2D, depth->Texture);
@@ -1236,6 +1387,21 @@ void main()
         MarkOutputsWritten();
     }
 
+    // Direct3D clears ignore the scissor rectangle. Here they keep to the part of the target in use, so
+    // that a phone's graphics chip needn't go through the rest of it.
+    void Executor::LimitClear(const NativeTexture& target)
+    {
+        if (!target.IsUsedInPart())
+        {
+            glDisable(GL_SCISSOR_TEST);
+            return;
+        }
+
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, 0, target.GetUsedWidth(), target.GetUsedHeight());
+        _scissorDirty = true;
+    }
+
     void Executor::ClearColor(NativeTexture* target, int layer, const float* color)
     {
         if (target == nullptr)
@@ -1246,8 +1412,7 @@ void main()
         BindFramebuffer(GetFramebuffer(targets, layers, 1, nullptr, 0));
         SetDrawBufferMask(_currentFramebuffer, 1, 1u);
 
-        // Direct3D clears ignore the scissor rectangle.
-        glDisable(GL_SCISSOR_TEST);
+        LimitClear(*target);
         glClearBufferfv(GL_COLOR, 0, color);
 
         target->Generation++;
@@ -1268,7 +1433,7 @@ void main()
             GetFramebuffer(_renderTargets, _renderTargetLayers, _renderTargetCount, _depthTarget, _depthLayer) :
             GetFramebuffer(nullptr, nullptr, 0, target, layer));
 
-        glDisable(GL_SCISSOR_TEST);
+        LimitClear(*target);
         glDepthMask(GL_TRUE);
 
         bool hasStencil = (target->InternalFormat == GL_DEPTH24_STENCIL8);
@@ -1306,7 +1471,7 @@ void main()
         _currentFramebuffer = drawFramebuffer;
         SetDrawBufferMask(drawFramebuffer, 1, 1u);
         glDisable(GL_SCISSOR_TEST);
-        glBlitFramebuffer(0, 0, source->Width, source->Height, 0, 0, destination->Width, destination->Height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBlitFramebuffer(0, 0, source->GetUsedWidth(), source->GetUsedHeight(), 0, 0, destination->GetUsedWidth(), destination->GetUsedHeight(), GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
         destination->Generation++;
         _currentFramebuffer = 0xFFFFFFFF;
@@ -1318,6 +1483,13 @@ void main()
     {
         if (backBuffer == nullptr)
             return;
+
+        // The canvas holds the picture pixel for pixel. SDL sizes the canvas too, when the page
+        // changes, and setting a size clears it, so it is only set where it differs.
+        int canvasWidth = 0, canvasHeight = 0;
+        emscripten_get_canvas_element_size("#canvas", &canvasWidth, &canvasHeight);
+        if (canvasWidth != backBuffer->Width || canvasHeight != backBuffer->Height)
+            emscripten_set_canvas_element_size("#canvas", backBuffer->Width, backBuffer->Height);
 
         int zero[1] = { 0 };
         NativeTexture* sources[1] = { backBuffer };
@@ -1332,6 +1504,19 @@ void main()
         _currentFramebuffer = 0xFFFFFFFF;
         _framebufferDirty = true;
         _rasterDirty = true;
+    }
+
+    void Executor::UpdateConstantBuffer(NativeConstantBuffer* buffer, int offset, int unread, int size)
+    {
+        FlushPendingDraw();
+
+        if (buffer->ListOffset == NO_VALUE)
+            _listConstantBuffers.push_back(buffer);
+
+        buffer->ListOffset	 = offset;
+        buffer->ListUnread	 = unread;
+        buffer->ListSize	 = size;
+        buffer->IsDataBehind = true;
     }
 
     void Executor::UpdateConstantBuffer(NativeConstantBuffer* buffer, std::vector<unsigned char>& data)
@@ -1442,6 +1627,8 @@ void main()
                     _constantBuffers[stage][reg] = nullptr;
             }
         }
+
+        _listConstantBuffers.erase(std::remove(_listConstantBuffers.begin(), _listConstantBuffers.end(), buffer), _listConstantBuffers.end());
 
         for (int i = 0; i < MAX_CONSTANT_BUFFER_REGISTERS; i++)
         {
