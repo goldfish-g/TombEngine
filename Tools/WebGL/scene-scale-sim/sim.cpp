@@ -5,7 +5,7 @@
 #include <random>
 using namespace TEN::Renderer::Native::WebGL2;
 struct FenceT { double End; };
-static double Now = 0; static double LastGpuEnd = 0; static int Changes = 0; static bool Verbose = true;
+static double Now = 0; static double LastGpuEnd = 0; static int Changes = 0; static bool Verbose = true; static int Seed = 2;
 static std::multimap<double, std::pair<void (*)(void*), void*>> Timers;
 double emscripten_get_now() { return Now; }
 void emscripten_async_call(void (*f)(void*), void* a, int ms) { Timers.emplace(Now + std::max(ms, 4), std::make_pair(f, a)); }
@@ -21,14 +21,16 @@ struct Case {
   double Refresh = 60; bool Lazy = true;    // Lazy: the chip lowers its clocks until it is busy 85 % of the time.
   double Seconds = 300; double Hiccups = 0; // Hiccups: share of frames in which a script holds up the page.
   double Start = 0;                         // More ms in a level's first two seconds, whatever the size: shaders used for the first time.
+  double Shared = 0;                        // Something else uses the chip a third of the time: this share more for a frame then.
 };
 static void Run(const Case& c)
 {
   printf("%s\n", c.Name);
   Now = LastGpuEnd = 0; Timers.clear(); Changes = 0;
   SceneScaleControl control; control.SetSmallestScale(0.381f);
-  std::mt19937 rng(1); std::uniform_real_distribution<double> U(0, 1);
+  std::mt19937 rng(Seed - 1); std::uniform_real_distribution<double> U(0, 1);
   std::deque<double> inChip; double ready = 0, drawn = 1, interval = 1000 / 60.0, lastShown = 0, clock = 1; int coming = 0; float target = 1; int late = 0, lateFrom = 0; double recorded = 0;
+  std::mt19937 others(Seed); double othersUntil = 0; bool isShared = false;
   double refresh = 1000 / c.Refresh, sum = 0; int frames = 0; std::string row;
   std::vector<double> worst; double printed = 0;
   for (long tick = 1; tick * refresh < c.Seconds * 1000; tick++) {
@@ -48,6 +50,8 @@ static void Run(const Case& c)
       if (coming > 0 && --coming == 0) drawn = target;
       control.OnSceneDrawn((float)drawn);
       double cost = (c.Fixed + c.Pixels * drawn * drawn) * c.Slower(t / 1000) + (t < 2000 ? c.Start : 0.0);
+      if (t >= othersUntil) { isShared = others() % 3 == 0; othersUntil = t + 300 + others() % 900; }
+      if (isShared) cost *= 1 + c.Shared;
       if (Now - lastShown > 25 && lastShown > 0) { late++; lateFrom += t > 10000 ? 1 : 0; }
       interval = interval * 0.95 + (Now - lastShown) * 0.05; lastShown = Now;
       double wanted = c.Lazy ? std::max(1.0, 0.85 * interval / cost) : 1.0;
@@ -62,10 +66,11 @@ static void Run(const Case& c)
   }
   printf("  every 10 s, fps@size: %s\n  changes: %d, late frames: %d, %d of them after 10 s\n", row.c_str(), Changes, late, lateFrom);
 }
-// The first number is the case to run, none for all.
+// The first number is the case to run, none for all; the second another sequence of what is by chance.
 int main(int argc, char** argv)
 {
   int only = argc > 1 ? atoi(argv[1]) : 0, number = 0;
+  Seed = argc > 2 ? atoi(argv[2]) : Seed;
   auto Run = [&](const Case& c) { if (++number == only || only == 0) ::Run(c); };
   auto one = [](double) { return 1.0; };
   auto heat = [](double s) { return 1 + 0.4 * std::clamp((s - 20) / 60, 0.0, 1.0); };
@@ -78,6 +83,7 @@ int main(int argc, char** argv)
   // 44 frames a second at the screen's size, and as slow at first with half the pixels. How its time divides is a guess.
   Run({ "Phone: Postcard from Malta (22.9 ms)", 9, 13.9, 12, one, 60, true, 600, 0, 14 });
   Run({ "the same, if most of it goes by its draws", 17, 5.9, 12, one, 60, true, 600, 0, 14 });
+  Run({ "Postcard from Malta on a busy machine", 10.5, 12, 10, one, 60, true, 600, 0.04, 14, 0.3 });
   Run({ "Room to spare (12 ms)", 3, 9, 6, one });
   Run({ "Just too much (18 ms)", 4, 14, 6, one });
   Run({ "Idol of Creation (27 ms)", 6, 21, 8, one });

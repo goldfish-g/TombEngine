@@ -22,8 +22,10 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto SLIGHTLY_SLOW_SHARE	= 1.04;
     constexpr auto BEHIND_SHARE			= 1.06;
     constexpr auto GAIN_FRAMES			= 60;		// To tell whether a smaller size brought something: this share of the
-    constexpr auto GAIN_SHARE			= 0.9;		// time a frame took, or frames in time.
+    constexpr auto GAIN_SHARE			= 0.9;		// time a frame took, or this one of what it took too long, or
+    constexpr auto GAIN_EXCESS_SHARE	= 0.5;		// frames in time.
     constexpr auto LATE_FRAME_COST		= 1000.0;	// Of the steady time.
+    constexpr auto CHIP_ROOM_SHARE		= 0.9;		// Of a frame's time: a chip that needs less isn't what holds frames up.
     constexpr auto PAUSE				= 250.0;	// A longer time without a frame is loading, or a hidden page.
     constexpr auto SETTLE_TIME			= 400.0;	// After a pause.
     constexpr auto CHANGE_SETTLE_TIME	= 100.0;
@@ -277,14 +279,21 @@ namespace TEN::Renderer::Native::WebGL2
 
         // Smaller sizes that brought nothing: the chip isn't what holds the frames up. A display shows a
         // frame at its next refresh only, so while the chip is behind, a gain may take one more step.
+        auto hasGained = [&](double time)
+        {
+            // Or the chip was behind and isn't any more: whatever still holds frames up isn't the chip.
+            return time <= _intervalToGain * GAIN_SHARE || time <= frameTime * SLIGHTLY_SLOW_SHARE ||
+                   _intervalToGain - time >= (_intervalToGain - frameTime) * GAIN_EXCESS_SHARE ||
+                   (_chipTimeToGain > frameTime * BEHIND_SHARE && _chipTime < frameTime * CHIP_ROOM_SHARE);
+        };
         bool isSmallest = (_chosenScale <= _smallestScale.load());
         if (_isCheckingGain && count >= GAIN_FRAMES)
         {
-            if (average <= _intervalToGain * GAIN_SHARE || average <= frameTime * SLIGHTLY_SLOW_SHARE)
+            if (hasGained(average))
             {
                 _isCheckingGain = false;
             }
-            else if (_chipTime < frameTime * 0.9 || isSmallest)
+            else if (_chipTime < frameTime * CHIP_ROOM_SHARE || isSmallest)
             {
                 GiveUpGain(now);
                 return;
@@ -302,7 +311,7 @@ namespace TEN::Renderer::Native::WebGL2
                 _intervalToGain = interval;
                 _chipTimeToGain = _chipTime;
             }
-            else if (_chosenScale < _scaleToGain * 0.7f && interval > _intervalToGain * GAIN_SHARE && _chipTime > _chipTimeToGain * GAIN_SHARE)
+            else if (_chosenScale < _scaleToGain * 0.7f && !hasGained(interval) && _chipTime > _chipTimeToGain * GAIN_SHARE)
             {
                 // Half the pixels and as slow as ever.
                 GiveUpGain(now);
