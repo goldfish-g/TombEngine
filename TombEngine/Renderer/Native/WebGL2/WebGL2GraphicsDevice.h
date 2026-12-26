@@ -226,6 +226,7 @@ namespace TEN::Renderer::Native::WebGL2
         float GetSceneScale() override;
         float GetSmallestSceneScale() override;
         void SetDrawnSceneScale(float scale) override;
+        void OnLevelLoaded() override { _sceneScale.StartLevel(); }
         void SetUsedSize(ITextureBase* texture, int width, int height) override;
         void SetAlwaysFiltered(ITextureBase* texture) override;
     };

@@ -10,6 +10,7 @@ namespace TEN::Renderer::Native::WebGL2
 {
     constexpr auto SCALE_STEP			= 0.05f;	// To a larger size, of the screen's width and height.
     constexpr auto SCALE_DROP_MAX		= 0.8f;		// To a smaller one at once.
+    constexpr auto LATE_SCALE_MAX		= 0.8f;		// For a scene the chip is late for at any size: hardly to be told from all of it.
     constexpr auto FIXED_SHARE			= 0.25;		// Of the chip's time for a scene of the screen's size, what doesn't
     constexpr auto FITTING_SHARE		= 0.87;		// go by its pixels. And the share of a frame's time it may fill.
     constexpr auto FRAMES_MAX			= 240;
@@ -24,6 +25,8 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto GAIN_FRAMES			= 60;		// To tell whether a smaller size brought something: this share of the
     constexpr auto GAIN_SHARE			= 0.9;		// time a frame took, or this one of what it took too long, or
     constexpr auto GAIN_EXCESS_SHARE	= 0.5;		// frames in time.
+    constexpr auto MUCH_SLOWER_FRAMES	= 15;		// A larger size that takes this much longer is given up at once.
+    constexpr auto MUCH_SLOWER_SHARE	= 1.25;
     constexpr auto LATE_FRAME_COST		= 1000.0;	// Of the steady time.
     constexpr auto CHIP_ROOM_SHARE		= 0.9;		// Of a frame's time: a chip that needs less isn't what holds frames up.
     constexpr auto PAUSE				= 250.0;	// A longer time without a frame is loading, or a hidden page.
@@ -34,11 +37,12 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto WAIT_FOR_LARGER		= 8000.0;	// Without a late frame.
     constexpr auto START_TIME			= 10000.0;	// A level's first seconds, with textures on their way and the chip still slow,
     constexpr auto START_LIMIT_TIME		= 15000.0;	// say little about the rest.
-    constexpr auto START_NO_GAIN_PAUSE	= 3000.0;
     constexpr auto FIRST_LIMIT_TIME		= 60000.0;
     constexpr auto MAX_LIMIT_TIME		= 960000.0;
-    constexpr auto NO_GAIN_PAUSE		= 60000.0;
+    constexpr auto NO_GAIN_PAUSE		= 3000.0;
+    constexpr auto NO_GAIN_PAUSE_GROWTH	= 4.0;
     constexpr auto MAX_NO_GAIN_PAUSE	= 960000.0;
+    constexpr auto CHECK_PAUSE			= 60000.0;
     constexpr auto POLL_INTERVAL		= 2;
     constexpr auto CLOCK_OFFSET_DRIFT	= 0.01;		// A refresh.
 
@@ -54,7 +58,9 @@ namespace TEN::Renderer::Native::WebGL2
         _limitTime = FIRST_LIMIT_TIME;
         _noGainPause = NO_GAIN_PAUSE;
         _noSmallerBefore = 0.0;
-        _isTryingLarger = _isCheckingGain = false;
+        _noCheckBefore = 0.0;
+        _checkPause = CHECK_PAUSE;
+        _isTryingLarger = _isCheckingGain = _isCheckingLarger = false;
     }
 
     void SceneScaleControl::SetSmallestScale(float scale)
@@ -79,12 +85,19 @@ namespace TEN::Renderer::Native::WebGL2
         _fixedScale = std::clamp(scale, 0.0f, 1.0f);
         _scale = (_fixedScale > 0.0f) ? _fixedScale : _chosenScale;
         Reset(emscripten_get_now(), SETTLE_TIME);
-        _isTryingLarger = _isCheckingGain = false;
+        _isTryingLarger = _isCheckingGain = _isCheckingLarger = false;
     }
 
     void SceneScaleControl::OnSceneDrawn(float scale)
     {
         _hasScene = true;
+
+        // What was found out about the level before doesn't count for this one.
+        if (_isLevelNew.exchange(false))
+        {
+            ForgetTries();
+            _startedAt = emscripten_get_now();
+        }
 
         if (_drawnScale != scale)
         {
@@ -209,8 +222,7 @@ namespace TEN::Renderer::Native::WebGL2
 
         if (interval >= PAUSE)
         {
-            // Another level goes on at the size the one before held, and may need less: what was found out
-            // about other sizes no longer counts.
+            // The page was hidden, or something took long: the device may have cooled down, or slowed down.
             if (interval >= PAUSE * 4)
             {
                 ForgetTries();
@@ -277,13 +289,41 @@ namespace TEN::Renderer::Native::WebGL2
                 _isTryingLarger = false;
         }
 
+        // Whether frames come faster at a smaller size.
+        auto isFaster = [&](double smallerTime, double largerTime)
+        {
+            return smallerTime <= largerTime * GAIN_SHARE || smallerTime <= frameTime * SLIGHTLY_SLOW_SHARE ||
+                   largerTime - smallerTime >= (largerTime - frameTime) * GAIN_EXCESS_SHARE;
+        };
+
+        // The larger size again, as the scene stayed late at the smaller one.
+        if (_isCheckingLarger)
+        {
+            bool isMuchSlower = (count >= MUCH_SLOWER_FRAMES && average > _intervalBefore * MUCH_SLOWER_SHARE);
+            if (count < GAIN_FRAMES && !isMuchSlower)
+                return;
+
+            _isCheckingLarger = false;
+            if (isFaster(_intervalBefore, average))
+            {
+                _noCheckBefore = now + _checkPause;
+                _checkPause = std::min(_checkPause * 2.0, MAX_NO_GAIN_PAUSE);
+                SetScale(_scaleBefore, now, "the smaller one is faster");
+            }
+            else
+            {
+                PauseSmaller(now);
+            }
+
+            return;
+        }
+
         // Smaller sizes that brought nothing: the chip isn't what holds the frames up. A display shows a
         // frame at its next refresh only, so while the chip is behind, a gain may take one more step.
         auto hasGained = [&](double time)
         {
             // Or the chip was behind and isn't any more: whatever still holds frames up isn't the chip.
-            return time <= _intervalToGain * GAIN_SHARE || time <= frameTime * SLIGHTLY_SLOW_SHARE ||
-                   _intervalToGain - time >= (_intervalToGain - frameTime) * GAIN_EXCESS_SHARE ||
+            return isFaster(time, _intervalToGain) ||
                    (_chipTimeToGain > frameTime * BEHIND_SHARE && _chipTime < frameTime * CHIP_ROOM_SHARE);
         };
         bool isSmallest = (_chosenScale <= _smallestScale.load());
@@ -324,6 +364,18 @@ namespace TEN::Renderer::Native::WebGL2
             return;
         }
 
+        // Late at a smaller size all the same. That it brought something may have been for another reason,
+        // as the slow first seconds of a level were over by then.
+        if (count >= FRAMES_MAX && busy > count / 2 && average > frameTime * SLOW_SHARE &&
+            _chosenScale < LATE_SCALE_MAX - 0.01f && now >= _noCheckBefore)
+        {
+            _intervalBefore = average;
+            _isCheckingGain = false;
+            SetScale(LATE_SCALE_MAX, now, "late at the smaller one too");
+            _isCheckingLarger = true;
+            return;
+        }
+
         if (_chosenScale < 1.0f && _steadyTime >= WAIT_FOR_LARGER)
         {
             float scale = std::min(_chosenScale + SCALE_STEP, 1.0f);
@@ -355,17 +407,24 @@ namespace TEN::Renderer::Native::WebGL2
             _limitTime = std::min(_limitTime * 2.0, MAX_LIMIT_TIME);
     }
 
+    void SceneScaleControl::PauseSmaller(double now)
+    {
+        // Tried again soon at first: in a level's first seconds a phone took as long at any size, for shaders
+        // used for the first time, and as the browser asked for every second frame only.
+        _noSmallerBefore = now + _noGainPause;
+        _noGainPause = std::min(_noGainPause * NO_GAIN_PAUSE_GROWTH, MAX_NO_GAIN_PAUSE);
+    }
+
     void SceneScaleControl::GiveUpGain(double now)
     {
-        // While shaders are used for the first time, frames take as long at any size.
-        bool isStart = (now - _startedAt < START_TIME);
-        _noSmallerBefore = now + (isStart ? START_NO_GAIN_PAUSE : _noGainPause);
-        if (!isStart)
-            _noGainPause = std::min(_noGainPause * 2.0, MAX_NO_GAIN_PAUSE);
-
+        PauseSmaller(now);
         _isCheckingGain = false;
         _limitUntil = 0.0;
-        SetScale(_scaleToGain, now, "the smaller one brought nothing");
+
+        // Not all of the screen's size: the chip is late there too, and a phone gets warm from it, and slower.
+        float scale = std::max(std::min(_scaleToGain, LATE_SCALE_MAX), _smallestScale.load());
+        if (scale != _chosenScale)
+            SetScale(scale, now, "the smaller one brought nothing");
     }
 
     void SceneScaleControl::SetScale(float scale, double now, const char* reason)
@@ -382,7 +441,7 @@ namespace TEN::Renderer::Native::WebGL2
         _chosenScale = scale;
         _scale = scale;
         _changedAt = now;
-        _isTryingLarger = false;
+        _isTryingLarger = _isCheckingLarger = false;
         ChangeCount++;
         Reset(now, CHANGE_SETTLE_TIME);
     }
