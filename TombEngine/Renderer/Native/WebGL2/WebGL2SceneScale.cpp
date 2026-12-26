@@ -32,6 +32,7 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto WAIT_FOR_LARGER		= 8000.0;	// Without a late frame.
     constexpr auto START_TIME			= 10000.0;	// A level's first seconds, with textures on their way and the chip still slow,
     constexpr auto START_LIMIT_TIME		= 15000.0;	// say little about the rest.
+    constexpr auto START_NO_GAIN_PAUSE	= 3000.0;
     constexpr auto FIRST_LIMIT_TIME		= 60000.0;
     constexpr auto MAX_LIMIT_TIME		= 960000.0;
     constexpr auto NO_GAIN_PAUSE		= 60000.0;
@@ -347,8 +348,12 @@ namespace TEN::Renderer::Native::WebGL2
 
     void SceneScaleControl::GiveUpGain(double now)
     {
-        _noSmallerBefore = now + _noGainPause;
-        _noGainPause = std::min(_noGainPause * 2.0, MAX_NO_GAIN_PAUSE);
+        // While shaders are used for the first time, frames take as long at any size.
+        bool isStart = (now - _startedAt < START_TIME);
+        _noSmallerBefore = now + (isStart ? START_NO_GAIN_PAUSE : _noGainPause);
+        if (!isStart)
+            _noGainPause = std::min(_noGainPause * 2.0, MAX_NO_GAIN_PAUSE);
+
         _isCheckingGain = false;
         _limitUntil = 0.0;
         SetScale(_scaleToGain, now, "the smaller one brought nothing");

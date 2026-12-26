@@ -20,6 +20,7 @@ struct Case {
   std::function<double(double)> Slower;     // Of the chip, by seconds.
   double Refresh = 60; bool Lazy = true;    // Lazy: the chip lowers its clocks until it is busy 85 % of the time.
   double Seconds = 300; double Hiccups = 0; // Hiccups: share of frames in which a script holds up the page.
+  double Start = 0;                         // More ms in a level's first two seconds, whatever the size: shaders used for the first time.
 };
 static void Run(const Case& c)
 {
@@ -46,7 +47,7 @@ static void Run(const Case& c)
       if (control.GetScale() != target) { target = control.GetScale(); coming = 2; }
       if (coming > 0 && --coming == 0) drawn = target;
       control.OnSceneDrawn((float)drawn);
-      double cost = (c.Fixed + c.Pixels * drawn * drawn) * c.Slower(t / 1000);
+      double cost = (c.Fixed + c.Pixels * drawn * drawn) * c.Slower(t / 1000) + (t < 2000 ? c.Start : 0.0);
       if (Now - lastShown > 25 && lastShown > 0) { late++; lateFrom += t > 10000 ? 1 : 0; }
       interval = interval * 0.95 + (Now - lastShown) * 0.05; lastShown = Now;
       double wanted = c.Lazy ? std::max(1.0, 0.85 * interval / cost) : 1.0;
@@ -74,6 +75,9 @@ int main(int argc, char** argv)
   Run({ "Phone: Black Archive (7.8 ms)", 2.1, 5.7, 5, phone, 60, true, 600 });
   Run({ "Phone: Idol of Creation (15.4 ms)", 3.9, 11.5, 8, phone, 60, true, 600 });
   Run({ "Phone: Croft Manor (22.7 ms)", 5.4, 17.3, 10, phone, 60, true, 600 });
+  // 44 frames a second at the screen's size, and as slow at first with half the pixels. How its time divides is a guess.
+  Run({ "Phone: Postcard from Malta (22.9 ms)", 9, 13.9, 12, one, 60, true, 600, 0, 14 });
+  Run({ "the same, if most of it goes by its draws", 17, 5.9, 12, one, 60, true, 600, 0, 14 });
   Run({ "Room to spare (12 ms)", 3, 9, 6, one });
   Run({ "Just too much (18 ms)", 4, 14, 6, one });
   Run({ "Idol of Creation (27 ms)", 6, 21, 8, one });
