@@ -191,12 +191,13 @@ Module['tenWebVideo'] = {
 // Text entry for touchscreens (see Specific/Platform/Web/TextEntryWeb.h): while a script
 // asks for text, a field shows over the game. Tapping it brings up the device's keyboard,
 // which a page can't do by itself. What is typed goes to the engine as it is typed, so the
-// game shows it too, and the field goes once the script stops asking.
+// game shows it too, and the field goes once the script stops asking. For a screen that only
+// Return or Escape closes, the field's buttons show alone.
 // The field sits beside the canvas: a page that goes fullscreen has to do so with an
 // element that holds both. Pages can style it by its id, tenWebTextEntry.
 Module['preRun'].push(function () {
   var BACKSPACE = -1, CONFIRM = -2, CANCEL = -3; // TypedKey in TextEntryWeb.cpp.
-  var form = null, field, cancel;
+  var form = null, field, confirm, cancel;
   var entry = 0;
   var sent = [];
 
@@ -228,7 +229,7 @@ Module['preRun'].push(function () {
     form = document.createElement('form');
     form.id = 'tenWebTextEntry';
     form.style.cssText = 'position:fixed;z-index:3;left:50%;top:calc(6px + env(safe-area-inset-top));transform:translateX(-50%);' +
-      'display:flex;gap:6px;width:min(22rem,64vw);height:44px;margin:0;padding:6px;border-radius:10px;' +
+      'display:flex;gap:6px;height:44px;margin:0;padding:6px;border-radius:10px;' +
       'font:16px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.75)';
 
     // Smaller text than 16px makes Safari zoom the page to the field.
@@ -243,7 +244,7 @@ Module['preRun'].push(function () {
     field.style.cssText = 'flex:1;min-width:0;font:inherit;color:#fff;background:#222;border:1px solid #888;border-radius:6px;padding:0 10px';
     field.addEventListener('input', update);
 
-    var confirm = document.createElement('button');
+    confirm = document.createElement('button');
     confirm.textContent = 'OK';
     confirm.style.cssText = button;
 
@@ -281,12 +282,15 @@ Module['preRun'].push(function () {
 
     if (!form)
       create();
-    if (entry !== state >> 2) {
-      entry = state >> 2;
+    if (entry !== state >> 3) {
+      entry = state >> 3;
       field.value = '';
       sent = [];
     }
+    field.hidden = !(state & 1);
     cancel.hidden = !(state & 2);
+    confirm.hidden = !(state & 4);
+    form.style.width = field.hidden ? 'auto' : 'min(22rem,64vw)';
     if (!form.isConnected)
       (Module['canvas'].parentElement || document.body).append(form);
   }, 200);

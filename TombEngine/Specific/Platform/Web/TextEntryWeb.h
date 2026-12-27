@@ -14,6 +14,10 @@ namespace TEN::Platform
 	// letter, or every digit, is letting the player type, and the page then shows a text field (see
 	// tenWebTextEntry in Tools/WebGL/pre.js), which brings up the device's own keyboard. What
 	// is typed there reaches the script as the key presses of a keyboard.
+	//
+	// Some scripts stop the game for a screen of their own that nothing but Return or Escape
+	// closes. Players without a keyboard could only leave the game there, so the page then
+	// shows the field's buttons alone.
 
 	// A script asks whether a key is pressed.
 	void NoteAskedKey(TEN::Input::ActionID actionID);
