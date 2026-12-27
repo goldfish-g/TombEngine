@@ -7,6 +7,7 @@
 #include <emscripten/em_macros.h>
 #include <SDL3/SDL_timer.h>
 
+#include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 #include "Specific/Input/Bindings.h"
 #include "Specific/Input/TouchControls.h"
 
@@ -22,7 +23,15 @@ namespace TEN::Platform
 		Cancel	  = -3
 	};
 
-	// Input readings a script may skip asking for text before the entry counts as closed.
+	// What the page shows over the game.
+	enum class EntryType
+	{
+		None,
+		Text, // A field to type in, and its buttons.
+		Keys  // Only the buttons: a screen that nothing but Return or Escape closes.
+	};
+
+	// Input readings a script may skip asking before the entry counts as closed.
 	constexpr auto CLOSE_DELAY = 5;
 
 	// Milliseconds without a reading, as while a level loads, before the field is taken away.
@@ -65,6 +74,7 @@ namespace TEN::Platform
 	static auto AskedKeys	 = std::bitset<(int)ActionID::Count>{};
 	static auto Unasked		 = 0;
 	static auto PressedKey	 = ActionID::Count;
+	static auto ConfirmKey	 = ActionID::Count;
 	static auto CancelKey	 = ActionID::Count;
 	static auto IsCharacter	 = false;			   // Whether the pressed key is one of the text.
 	static auto TakenHistory = std::vector<bool>{}; // For each character typed, whether the script took it.
@@ -72,8 +82,9 @@ namespace TEN::Platform
 	// Shared with the page's thread.
 	static auto TypedMutex = std::mutex{};
 	static auto TypedKeys  = std::deque<int>{};
-	static auto IsOpen	   = std::atomic<bool>(false);
+	static auto OpenEntry  = std::atomic<EntryType>(EntryType::None);
 	static auto EntryCount = std::atomic<int>(0);
+	static auto CanConfirm = std::atomic<bool>(false);
 	static auto CanCancel  = std::atomic<bool>(false);
 	static auto LastRead   = std::atomic<Uint64>(0);
 
@@ -93,15 +104,29 @@ namespace TEN::Platform
 		return AskedKeys[(int)In::Backspace] && (AreKeysAsked(In::A, In::Z) || AreKeysAsked(In::Num1, In::Num0));
 	}
 
-	static void SetOpen(bool isOpen)
+	// While a script has stopped the game, it draws a screen of its own. One that a button of the
+	// touch controls closes too asks for that button's action beside the key.
+	static bool IsConfirmAsked()
+	{
+		return g_GameFlow->CurrentFreezeMode != FreezeMode::None &&
+			   AskedKeys[(int)In::Return] && !AskedKeys[(int)In::Action] && !AskedKeys[(int)In::Select];
+	}
+
+	static bool IsCancelAsked()
+	{
+		return g_GameFlow->CurrentFreezeMode != FreezeMode::None &&
+			   AskedKeys[(int)In::Escape] && !AskedKeys[(int)In::Inventory] && !AskedKeys[(int)In::Pause] && !AskedKeys[(int)In::Deselect];
+	}
+
+	static void Open(EntryType type)
 	{
 		auto lock = std::lock_guard<std::mutex>(TypedMutex);
 		TypedKeys.clear();
 		TakenHistory.clear();
 		PressedKey = ActionID::Count;
 		Unasked = 0;
-		IsOpen = isOpen;
-		if (isOpen)
+		OpenEntry = type;
+		if (type != EntryType::None)
 			EntryCount++;
 	}
 
@@ -162,29 +187,43 @@ namespace TEN::Platform
 			return;
 		}
 
-		if (!IsOpen)
+		bool isKeyAsked = IsConfirmAsked() || IsCancelAsked();
+		if (OpenEntry != EntryType::Text && IsTextAsked() && AreTouchControlsVisible())
 		{
-			if (IsTextAsked() && AreTouchControlsVisible())
-				SetOpen(true);
+			Open(EntryType::Text);
+		}
+		else if (OpenEntry == EntryType::None)
+		{
+			if (isKeyAsked && AreTouchControlsVisible())
+				Open(EntryType::Keys);
 		}
 		else
 		{
 			// A full text doesn't ask for letters, but still for Backspace.
-			Unasked = AskedKeys[(int)In::Backspace] ? 0 : (Unasked + 1);
+			bool isAsked = (OpenEntry == EntryType::Text) ? AskedKeys[(int)In::Backspace] : isKeyAsked;
+			Unasked = isAsked ? 0 : (Unasked + 1);
 			if (Unasked >= CLOSE_DELAY)
-				SetOpen(false);
+				Open(EntryType::None);
 		}
 
-		if (IsOpen && Unasked == 0)
+		if (OpenEntry == EntryType::Text && Unasked == 0)
 		{
+			ConfirmKey = In::Return;
 			CancelKey = AskedKeys[(int)In::Escape] ? In::Escape : (AskedKeys[(int)In::Tab] ? In::Tab : ActionID::Count);
-			CanCancel = (CancelKey != ActionID::Count);
 		}
+		else if (OpenEntry == EntryType::Keys && Unasked == 0)
+		{
+			ConfirmKey = IsConfirmAsked() ? In::Return : ActionID::Count;
+			CancelKey = IsCancelAsked() ? In::Escape : ActionID::Count;
+		}
+
+		CanConfirm = (ConfirmKey != ActionID::Count);
+		CanCancel = (CancelKey != ActionID::Count);
 
 		AskedKeys.reset();
 
 		int key = 0;
-		while (IsOpen && PressedKey == ActionID::Count && TakeTypedKey(key))
+		while (OpenEntry != EntryType::None && PressedKey == ActionID::Count && TakeTypedKey(key))
 		{
 			bool isShifted = false;
 			IsCharacter = (key >= 0);
@@ -192,7 +231,7 @@ namespace TEN::Platform
 			switch (key)
 			{
 			case (int)TypedKey::Confirm:
-				PressedKey = In::Return;
+				PressedKey = ConfirmKey;
 				break;
 
 			case (int)TypedKey::Cancel:
@@ -225,16 +264,17 @@ namespace TEN::Platform
 	}
 }
 
-// For the page: 0 while no script asks for text, else 1, 2 more if it can be cancelled, and
-// from the third bit on the entry's number, which tells one from the next.
+// For the page: 0 while there is nothing to show, else the sum of 1 for a field to type in, 2 for
+// a button that cancels and 4 for one that confirms, and from the fourth bit on the entry's
+// number, which tells one from the next.
 extern "C" EMSCRIPTEN_KEEPALIVE int TENWebGetTextEntry()
 {
 	using namespace TEN::Platform;
 
-	if (!IsOpen || (SDL_GetTicks() - LastRead) > SILENCE_LIMIT)
+	if (OpenEntry == EntryType::None || (SDL_GetTicks() - LastRead) > SILENCE_LIMIT)
 		return 0;
 
-	return (EntryCount << 2) | (CanCancel ? 2 : 0) | 1;
+	return (EntryCount << 3) | (CanConfirm ? 4 : 0) | (CanCancel ? 2 : 0) | (OpenEntry == EntryType::Text ? 1 : 0);
 }
 
 // From the page: a character typed (its code point), or one of TypedKey.
@@ -243,7 +283,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void TENWebTypeKey(int key)
 	using namespace TEN::Platform;
 
 	auto lock = std::lock_guard<std::mutex>(TypedMutex);
-	if (IsOpen)
+	if (OpenEntry != EntryType::None)
 		TypedKeys.push_back(key);
 }
 
