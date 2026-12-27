@@ -2,7 +2,6 @@
 #include "Game/collision/collide_item.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/control/los.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/floordata.h"
@@ -150,9 +149,6 @@ CollidedObjectData GetCollidedObjects(ItemInfo& collidingItem, bool onlyVisible,
 
 				// Ignore non-collidable non-player.
 				if (!item.IsLara() && (!item.Collidable || object.Hidden || object.collision == nullptr))
-					continue;
-
-				if (ArmsRace::IsIgnoredByProjectile(collidingItem, item))
 					continue;
 
 				// HACK: Ignore UPV and big gun.
@@ -731,8 +727,7 @@ bool ItemPushItem(ItemInfo* item0, ItemInfo* item1, CollisionInfo* coll, bool en
 		if (player.Control.Count.PositionAdjust > (PLAYER_POSITION_ADJUST_MAX_TIME / 6))
 		{
 			player.Control.IsMoving = false;
-			if (!ArmsRace::Enabled)
-				player.Control.HandStatus = HandStatus::Free;
+			player.Control.HandStatus = HandStatus::Free;
 		}
 	}
 

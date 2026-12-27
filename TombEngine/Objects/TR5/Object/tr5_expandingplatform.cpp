@@ -2,7 +2,6 @@
 #include "Objects/TR5/Object/tr5_expandingplatform.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/floordata.h"
@@ -24,11 +23,6 @@ using namespace TEN::Math;
 
 namespace TEN::Entities::Generic
 {
-	static int GetExpansionStep()
-	{
-		return ArmsRace::Enabled ? 32 : 64;
-	}
-
 	static void UpdateExpandingPlatformMutators(short itemNumber)
 	{
 		auto& item = g_Level.Items[itemNumber];
@@ -290,7 +284,7 @@ namespace TEN::Entities::Generic
 			{
 				SoundEffect(SFX_TR4_RAISING_BLOCK, &item.Pose);
 
-				item.ItemFlags[1] += GetExpansionStep();
+				item.ItemFlags[1] += 64;
 				ShiftPlayerOnPlatform(item, true);
 
 				if (item.TriggerFlags > 0)
@@ -340,7 +334,7 @@ namespace TEN::Entities::Generic
 				}
 			}
 
-			item.ItemFlags[1] -= GetExpansionStep();
+			item.ItemFlags[1] -= 64;
 			ShiftPlayerOnPlatform(item, false);
 		}
 

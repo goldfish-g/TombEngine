@@ -3,7 +3,6 @@
 
 #include <array>
 
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/Lara/lara_fire.h"
 #include "Game/Lara/lara_struct.h"
 #include "Game/pickup/pickuputil.h"
@@ -62,15 +61,11 @@ bool TryModifyWeapon(LaraInfo& lara, GAME_OBJECT_ID objectID, std::optional<int>
 	// Note that this refers to the index of the weapon's ammo array, and not the weapon's actual ammunition count.
 	auto& currentWeapon = lara.Weapons[(int)weaponPickup.LaraWeaponType];
 
-	bool isNew = !currentWeapon.Present;
-	if (isNew)
+	if (!currentWeapon.Present)
 		currentWeapon.SelectedAmmo = WeaponAmmoType::Ammo1;
 
 	bool add = ModificationType::Add == type || ((ModificationType::Set == type) && count != 0);
 	currentWeapon.Present = add;
-
-	if (add)
-		ArmsRace::HandleWeaponPickup(lara, weaponPickup.LaraWeaponType, weaponPickup.AmmoID, isNew);
 
 	if(!add)
 	{

@@ -1,7 +1,6 @@
 #include "framework.h"
 #include "Renderer/Renderer.h"
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/sphere.h"
 #include "Game/effects/Decal.h"
@@ -55,15 +54,6 @@ namespace TEN::Renderer
 				door.InvisibleFromCamera = false;
 				door.DotProduct = FLT_MAX;
 			}
-
-			if (ArmsRace::IsRoomHidden(renderView.Camera.RoomNumber, i))
-				room.Visited = true;
-		}
-
-		for (int roomNumber : ArmsRace::GetExtraRooms(renderView.Camera.RoomNumber))
-		{
-			_rooms[roomNumber].Visited = true;
-			CollectRoom(roomNumber, renderView, onlyRooms);
 		}
 
 		GetVisibleRooms(NO_VALUE, renderView.Camera.RoomNumber, VIEW_PORT, false, 0, onlyRooms, renderView);
@@ -311,20 +301,6 @@ namespace TEN::Renderer
 		return true;
 	}
 
-	void Renderer::CollectRoom(int roomNumber, RenderView& renderView, bool onlyRooms)
-	{
-		renderView.RoomsToDraw.push_back(&_rooms[roomNumber]);
-
-		CollectLightsForRoom(roomNumber, renderView);
-		CollectDecalsForRoom(roomNumber, renderView);
-
-		if (!onlyRooms)
-		{
-			CollectItems(roomNumber, renderView);
-			CollectStatics(roomNumber, renderView);
-		}
-	}
-
 	void Renderer::GetVisibleRooms(short from, short to, Vector4 viewPort, bool water, int count, bool onlyRooms, RenderView& renderView)
 	{
 		// FIXME: This is an urgent hack to fix stack overflow crashes.
@@ -361,7 +337,17 @@ namespace TEN::Renderer
 		if (!room->Visited)
 		{
 			room->Visited = true;
-			CollectRoom(to, renderView, onlyRooms);
+
+			renderView.RoomsToDraw.push_back(room);
+
+			CollectLightsForRoom(to, renderView);
+			CollectDecalsForRoom(to, renderView);
+
+			if (!onlyRooms)
+			{
+				CollectItems(to, renderView);
+				CollectStatics(to, renderView);
+			}
 		}
 
 		room->ViewPort.x = std::min(room->ViewPort.x, viewPort.x);
@@ -452,9 +438,6 @@ namespace TEN::Renderer
 				continue;
 
 			if (item.Model.Color.w < EPSILON)
-				continue;
-
-			if (ArmsRace::IsItemHidden(item))
 				continue;
 
 			// Items carrying FX data (e.g. body parts, projectiles) are drawn through the lightweight
@@ -556,13 +539,6 @@ namespace TEN::Renderer
 			if (!inFrustum)
 				continue;
 
-			// Nodes only show their pulse.
-			if (ArmsRace::Enabled && item.ObjectNumber == ID_LARA_DOUBLE)
-			{
-				ArmsRace::SetNodeDrawn(itemNumber);
-				continue;
-			}
-
 			CalculateLightFades(&newItem);
 			CollectLightsForItem(&newItem);
 
@@ -648,9 +624,6 @@ namespace TEN::Renderer
 			if (nativeStatic.Color.w < EPSILON)
 				continue;
 
-			if (ArmsRace::IsStaticHidden(nativeStatic.Slot))
-				continue;
-
 			if (!_staticObjects[Statics.GetIndex(rendererStatic.ObjectNumber)].has_value())
 				continue;
 
@@ -658,7 +631,7 @@ namespace TEN::Renderer
 			if (rendererObj.ObjectMeshes.empty())
 				continue;
 
-			if (!isRoomReflected && !ArmsRace::Enabled && !renderView.Camera.Frustum.SphereInFrustum(rendererStatic.Sphere.Center, rendererStatic.Sphere.Radius))
+			if (!isRoomReflected && !renderView.Camera.Frustum.SphereInFrustum(rendererStatic.Sphere.Center, rendererStatic.Sphere.Radius))
 				continue;
 
 			// Collect lights.

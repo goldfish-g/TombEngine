@@ -1,7 +1,6 @@
 #include "framework.h"
 #include "Renderer/Renderer.h"
 
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Renderer/RendererUtils.h"
 #include "Renderer/SMAA/AreaTex.h"
 #include "Renderer/SMAA/SearchTex.h"
@@ -454,11 +453,6 @@ namespace TEN::Renderer
 		_SMAABlendRenderTarget = _graphicsDevice->CreateRenderSurface2D(w, h, SurfaceFormat::SF_RGBA8_Unorm, false, DepthFormat::None);
 	}
 
-	void Renderer::SetLogo(const char* path)
-	{
-		_logo = SetTextureOrDefault(GetAssetPath(path));
-	}
-
 	void Renderer::InitializeCommonTextures()
 	{
 		// Initialize font.
@@ -469,7 +463,7 @@ namespace TEN::Renderer
 		_gameFont = _graphicsDevice->InitializeSpriteFont(fontPath);
 
 		// Initialize common textures.
-		SetLogo(ArmsRace::GetLogoPath());
+		_logo = SetTextureOrDefault(GetAssetPath("Textures/Logo.png"));
 		_loadingBarBorder = SetTextureOrDefault(GetAssetPath("Textures/LoadingBarBorder.png"));
 		_loadingBarInner = SetTextureOrDefault(GetAssetPath("Textures/LoadingBarInner.png"));
 		_whiteTexture = SetTextureOrDefault(GetAssetPath("Textures/WhiteSprite.png"));

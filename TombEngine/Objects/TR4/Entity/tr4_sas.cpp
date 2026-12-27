@@ -2,7 +2,6 @@
 #include "Objects/TR4/Entity/tr4_sas.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_item.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Point.h"
@@ -156,10 +155,8 @@ namespace TEN::Entities::TR4
 		{
 			if (item.AIBits)
 				GetAITarget(&creature);
-			else if (!ArmsRace::HasSasTarget(item))
+			else
 				creature.Enemy = LaraItem;
-
-			ArmsRace::UpdateSas(item);
 
 			AI_INFO AI;
 			CreatureAIInfo(&item, &AI);
@@ -178,10 +175,7 @@ namespace TEN::Entities::TR4
 					Vector2(LaraItem->Pose.Position.x, LaraItem->Pose.Position.z));
 			}
 
-			if (ArmsRace::IsSasTeleporting(item))
-				creature.Mood = MoodType::Attack;
-			else
-				GetCreatureMood(&item, &AI, !creature.Enemy.IsLara());
+			GetCreatureMood(&item, &AI, !creature.Enemy.IsLara());
 
 			// Vehicle handling
 			if (Lara.Context.Vehicle != NO_VALUE && AI.bite)

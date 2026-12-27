@@ -2,7 +2,6 @@
 #include "Game/gui.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/control/control.h"
 #include "Game/control/volume.h"
@@ -124,12 +123,6 @@ namespace TEN::Gui
 		STRING_ACTIONS_SAVE,
 		STRING_ACTIONS_LOAD
 	};
-
-	void GuiController::UpdateInput()
-	{
-		TimeInMenu++;
-		UpdateInputActions();
-	}
 
 	bool GuiController::GuiIsPulsed(ActionID actionID) const
 	{
@@ -338,7 +331,7 @@ namespace TEN::Gui
 			break;
 
 		case Menu::Options:
-			OptionCount = OPTION_OPTION_COUNT + (ArmsRace::Enabled ? 1 : 0);
+			OptionCount = OPTION_OPTION_COUNT;
 			break;
 
 		case Menu::Display:
@@ -358,10 +351,6 @@ namespace TEN::Gui
 
 		case Menu::TouchSettings:
 			HandleTouchSettingsInput(false);
-			return inventoryResult;
-
-		case Menu::Language:
-			ArmsRace::HandleLanguageMenu();
 			return inventoryResult;
 		}
 
@@ -1025,8 +1014,7 @@ namespace TEN::Gui
 			Display,
 			OtherSettings,
 			Controls,
-			TouchSettings,
-			Language
+			TouchSettings
 		};
 
 		switch (SelectedOption)
@@ -1053,10 +1041,6 @@ namespace TEN::Gui
 			BackupOptions();
 			MenuToDisplay = Menu::TouchSettings;
 			SelectedOption = 0;
-			break;
-
-		case OptionsOption::Language:
-			ArmsRace::OpenLanguageMenu();
 			break;
 		}
 	}
@@ -1405,7 +1389,8 @@ namespace TEN::Gui
 		static const int numStatisticsOptions = 0;
 		static const int numOptionsOptions	  = 3;
 
-		UpdateInput();
+		TimeInMenu++;
+		UpdateInputActions();
 
 		switch (MenuToDisplay)
 		{
@@ -1418,7 +1403,7 @@ namespace TEN::Gui
 			break;
 
 		case Menu::Options:
-			OptionCount = numOptionsOptions + (ArmsRace::Enabled ? 1 : 0);
+			OptionCount = numOptionsOptions;
 			break;
 
 		case Menu::Display:
@@ -1438,10 +1423,6 @@ namespace TEN::Gui
 
 		case Menu::TouchSettings:
 			HandleTouchSettingsInput(true);
-			return InventoryResult::None;
-
-		case Menu::Language:
-			ArmsRace::HandleLanguageMenu();
 			return InventoryResult::None;
 		}
 
@@ -1688,15 +1669,7 @@ namespace TEN::Gui
 				CurrentAmmoType = &Ammo.CurrentRevolverAmmoType;
 			}
 
-			if ((options & OPT_CHOOSE_AMMO_CROSSBOW) && ArmsRace::Enabled)
-			{
-				AmmoObjectList[0].InventoryItem = INV_OBJECT_CROSSBOW_AMMO_3;
-				AmmoObjectList[0].Amount = Ammo.AmountCrossBowAmmo3;
-				number++;
-				NumAmmoSlots = number;
-				CurrentAmmoType = &ArmsRace::OnlyAmmoType;
-			}
-			else if (options & OPT_CHOOSE_AMMO_CROSSBOW)
+			if (options & OPT_CHOOSE_AMMO_CROSSBOW)
 			{
 				AmmoObjectList[number].InventoryItem = INV_OBJECT_CROSSBOW_AMMO_1;
 				AmmoObjectList[number].Amount = Ammo.AmountCrossBowAmmo1;
@@ -1731,13 +1704,9 @@ namespace TEN::Gui
 				AmmoObjectList[number].InventoryItem = INV_OBJECT_SHOTGUN_AMMO_1;
 				AmmoObjectList[number].Amount = Ammo.AmountShotGunAmmo1;
 				number++;
-				if (!ArmsRace::Enabled)
-				{
-					AmmoObjectList[number].InventoryItem = INV_OBJECT_SHOTGUN_AMMO_2;
-					AmmoObjectList[number].Amount = Ammo.AmountShotGunAmmo2;
-					number++;
-				}
-
+				AmmoObjectList[number].InventoryItem = INV_OBJECT_SHOTGUN_AMMO_2;
+				AmmoObjectList[number].Amount = Ammo.AmountShotGunAmmo2;
+				number++;
 				NumAmmoSlots = number;
 				CurrentAmmoType = &Ammo.CurrentShotGunAmmoType;
 			}
@@ -1902,7 +1871,7 @@ namespace TEN::Gui
 			if (player.Weapons[(int)LaraWeaponType::Crossbow].SelectedAmmo == WeaponAmmoType::Ammo2)
 				Ammo.CurrentCrossBowAmmoType = 1;
 
-			if (player.Weapons[(int)LaraWeaponType::Crossbow].SelectedAmmo == WeaponAmmoType::Ammo3 || ArmsRace::Enabled)
+			if (player.Weapons[(int)LaraWeaponType::Crossbow].SelectedAmmo == WeaponAmmoType::Ammo3)
 				Ammo.CurrentCrossBowAmmoType = 2;
 		}
 		else
@@ -1969,7 +1938,7 @@ namespace TEN::Gui
 		if (player.Inventory.TotalFlares)
 			InsertObjectIntoList(INV_OBJECT_FLARES);
 
-		if (player.Inventory.HasStopwatch && !ArmsRace::Enabled)
+		if (player.Inventory.HasStopwatch)
 			InsertObjectIntoList(INV_OBJECT_STOPWATCH);
 
 		if (player.Inventory.TotalSmallMedipacks)
@@ -2681,7 +2650,7 @@ namespace TEN::Gui
 					n++;
 				}
 
-				if (options & (OPT_CHOOSE_AMMO_SHOTGUN | (ArmsRace::Enabled ? 0 : OPT_CHOOSE_AMMO_CROSSBOW) | OPT_CHOOSE_AMMO_GRENADEGUN | OPT_CHOOSE_AMMO_HK))
+				if (options & (OPT_CHOOSE_AMMO_SHOTGUN | OPT_CHOOSE_AMMO_CROSSBOW | OPT_CHOOSE_AMMO_GRENADEGUN | OPT_CHOOSE_AMMO_HK))
 				{
 					CurrentOptions[n].Type = MenuType::ChooseAmmo;
 					CurrentOptions[n].Text = g_GameFlow->GetString(OptionStrings[1].c_str());
@@ -3699,12 +3668,6 @@ namespace TEN::Gui
 
 	void GuiController::DrawCompass(ItemInfo* item)
 	{
-		if (ArmsRace::Enabled)
-		{
-			ArmsRace::DrawCompass(*item);
-			return;
-		}
-
 		if (!Lara.Inventory.HasCompass)
 			return;
 

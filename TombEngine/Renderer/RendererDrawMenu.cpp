@@ -3,7 +3,6 @@
 #include "Renderer/Graphics/VRAMTracker.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/Point.h"
 #include "Game/control/box.h"
 #include "Game/control/control.h"
@@ -218,17 +217,6 @@ namespace TEN::Renderer
 
 			// Touch controls
 			AddString(MenuCenterEntry, y, Str_Touch(STRING_TOUCH_CONTROLS, "Touch Controls"), plainColor, SF_Center(titleOption == 3));
-
-			if (ArmsRace::Enabled)
-			{
-				GetNextLinePosition(&y);
-				ArmsRace::DrawLanguageOption(y);
-			}
-
-			break;
-
-		case Menu::Language:
-			ArmsRace::DrawLanguageMenu();
 			break;
 
 		case Menu::Display:
@@ -703,7 +691,6 @@ namespace TEN::Renderer
 		case Menu::Display:
 		case Menu::OtherSettings:
 		case Menu::TouchSettings:
-		case Menu::Language:
 			RenderOptionsMenu(menu, MenuVerticalOptionsTitle);
 			break;
 		}
@@ -752,7 +739,6 @@ namespace TEN::Renderer
 		case Menu::Display:
 		case Menu::OtherSettings:
 		case Menu::TouchSettings:
-		case Menu::Language:
 			RenderOptionsMenu(menu, MenuVerticalOptionsPause);
 			break;
 		}
@@ -1362,7 +1348,7 @@ namespace TEN::Renderer
 
 	void Renderer::RenderTitleImage()
 	{
-		auto texture = SetTextureOrDefault(g_GameFlow->GetGameDir() + ArmsRace::GetPicturePath(g_GameFlow->IntroImagePath));
+		auto texture = SetTextureOrDefault(g_GameFlow->GetGameDir() + g_GameFlow->IntroImagePath.c_str());
 		if (texture == nullptr || !texture->IsValid())
 			return;
 
@@ -1567,11 +1553,6 @@ namespace TEN::Renderer
 
 			case InventoryMode::Pause:
 				RenderPauseMenu(g_Gui.GetMenuToDisplay());
-				break;
-
-			case InventoryMode::GameOver:
-				ArmsRace::DrawGameOverMenu();
-				DrawAllStrings();
 				break;
 			}
 		}

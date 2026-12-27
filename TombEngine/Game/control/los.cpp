@@ -2,7 +2,6 @@
 #include "Game/control/los.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Los.h"
 #include "Game/collision/Point.h"
@@ -439,9 +438,6 @@ int ObjectOnLOS2(GameVector* origin, GameVector* target, Vector3i* vec, StaticMe
 				continue;
 
 			if (item.ObjectNumber == ID_LARA && priorityObjectID != ID_LARA)
-				continue;
-
-			if (ArmsRace::IsNodeInTheWay(item))
 				continue;
 
 			auto bounds = GameBoundingBox(&item);

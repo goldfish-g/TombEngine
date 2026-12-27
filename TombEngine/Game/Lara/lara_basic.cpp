@@ -1,5 +1,4 @@
 #include "framework.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/Lara/lara_basic.h"
 
 #include "Game/Animation/Animation.h"
@@ -482,7 +481,7 @@ void lara_as_idle(ItemInfo* item, CollisionInfo* coll)
 		return;
 	}
 
-	if (IsHeld(In::Crouch) && CanCrouch(*item, *coll) && !ArmsRace::IsAimingWithLasersight(*item))
+	if (IsHeld(In::Crouch) && CanCrouch(*item, *coll))
 	{
 		item->Animation.TargetState = LS_CROUCH_IDLE;
 		return;
@@ -660,7 +659,6 @@ void lara_col_idle(ItemInfo* item, CollisionInfo* coll)
 		if (coll->TriangleAtLeft() || coll->TriangleAtRight())
 			coll->Shift.Position = Vector3i::Zero;
 
-		ArmsRace::PushOntoSlope(*item);
 		SetLaraSlideAnimation(item, coll);
 		return;
 	}
