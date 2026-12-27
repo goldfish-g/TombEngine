@@ -1,7 +1,6 @@
 #include "framework.h"
 #include "Game/Lara/lara_helpers.h"
 
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/floordata.h"
@@ -383,9 +382,6 @@ void HandlePlayerQuickActions(ItemInfo& item)
 		requestedGunType = LaraWeaponType::HK;
 
 	if (IsClicked(In::Weapon9) && player.Weapons[(int)LaraWeaponType::RocketLauncher].Present)
-		requestedGunType = LaraWeaponType::RocketLauncher;
-
-	if (ArmsRace::Enabled && IsClicked(In::Weapon5) && player.Weapons[(int)LaraWeaponType::RocketLauncher].Present)
 		requestedGunType = LaraWeaponType::RocketLauncher;
 
 	// TODO: 10th possible weapon, probably grapple gun.
@@ -1635,12 +1631,7 @@ void SetLaraCornerAnimation(ItemInfo* item, CollisionInfo* coll, bool flip)
 		else
 			SetAnimation(item, LA_HANG_IDLE);
 
-		// Arms Race: stay at the same height on a sloped ledge.
-		int prevPosY = item->Pose.Position.y;
 		item->Pose.Position = lara->Context.NextCornerPos.Position;
-		if (ArmsRace::Enabled)
-			item->Pose.Position.y = prevPosY;
-
 		item->Pose.Orientation.y = lara->Context.NextCornerPos.Orientation.y;
 		coll->Setup.PrevPosition = lara->Context.NextCornerPos.Position;
 	}

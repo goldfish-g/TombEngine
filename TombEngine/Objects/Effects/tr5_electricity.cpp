@@ -2,7 +2,6 @@
 #include "Objects/Effects/tr5_electricity.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_item.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Point.h"
@@ -181,12 +180,6 @@ void ElectricityWiresControl(short itemNumber)
 
 	if (GetRandomControl() & 1)
 		return;
-
-	if (ArmsRace::Enabled)
-	{
-		ArmsRace::CollideElectricWires(*item);
-		return;
-	}
 
 	auto collObjects = GetCollidedObjects(*item, true, false, BLOCK(2), ObjectCollectionMode::Items);
 	for (auto* itemPtr : collObjects.Items)

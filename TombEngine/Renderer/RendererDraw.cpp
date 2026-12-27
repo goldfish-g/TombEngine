@@ -10,7 +10,6 @@
 #endif
 
 #include "ConstantBuffers/CameraMatrixBuffer.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/Animation/Animation.h"
 #include "Game/camera.h"
 #include "Game/control/control.h"
@@ -1614,9 +1613,12 @@ namespace TEN::Renderer
 		SetCullMode(CullMode::CounterClockwise);
 	}
 
-	void Renderer::AddLine3D(const Vector3& origin, const Vector3& target, const Color& color)
+	void Renderer::AddDebugLine(const Vector3& origin, const Vector3& target, const Color& color, RendererDebugPage page)
 	{
 		if (_isLocked)
+			return;
+
+		if (!DebugMode || (_debugPage != page && page != RendererDebugPage::None))
 			return;
 
 		auto line = RendererLine3D{};
@@ -1625,14 +1627,6 @@ namespace TEN::Renderer
 		line.Color = color;
 
 		_lines3DToDraw.push_back(line);
-	}
-
-	void Renderer::AddDebugLine(const Vector3& origin, const Vector3& target, const Color& color, RendererDebugPage page)
-	{
-		if (!DebugMode || (_debugPage != page && page != RendererDebugPage::None))
-			return;
-
-		AddLine3D(origin, target, color);
 	}
 
 	void Renderer::AddDebugTriangle(const Vector3& vertex0, const Vector3& vertex1, const Vector3& vertex2, const Color& color, RendererDebugPage page)
@@ -2730,7 +2724,7 @@ namespace TEN::Renderer
 			_stRoom.Caustics = 0;
 			_stRoom.AmbientColor = room->AmbientLight;
 			_stRoom.NumRoomLights = 0;
-			_stRoom.Water = ArmsRace::IsWaterDrawn(nativeRoom->flags) ? 1 : 0;
+			_stRoom.Water = (nativeRoom->flags & ENV_FLAG_WATER) != 0 ? 1 : 0;
 			UpdateConstantBuffer(&_stRoom, _cbRoom);
 
 			for (auto& bucket : room->Buckets)
@@ -3491,7 +3485,7 @@ namespace TEN::Renderer
 									BindRoomDecals(room.Decals);
 								}
 
-								_stRoom.Water = ArmsRace::IsWaterDrawn(nativeRoom.flags) ? 1 : 0;
+								_stRoom.Water = (nativeRoom.flags & ENV_FLAG_WATER) != 0 ? 1 : 0;
 								UpdateConstantBuffer(&_stRoom, _cbRoom.get());
 
 								SetScissor(room.ClipBounds);

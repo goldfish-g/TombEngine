@@ -2,7 +2,6 @@
 #include "Game/Lara/lara.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_item.h"
 #include "Game/collision/floordata.h"
@@ -735,9 +734,7 @@ void UpdateLara(ItemInfo* item, bool isTitle)
 	// Control player.
 	InItemControlLoop = true;
 
-	if (!ArmsRace::SkipFrozenItem(*item))
-		LaraControl(item, &LaraCollision);
-
+	LaraControl(item, &LaraCollision);
 	HandlePlayerFlyCheat(*item);
 	InItemControlLoop = false;
 	KillMoveItems();

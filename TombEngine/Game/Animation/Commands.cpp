@@ -1,7 +1,6 @@
 #include "framework.h"
 #include "Game/Animation/Commands.h"
 
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Point.h"
@@ -59,10 +58,7 @@ namespace TEN::Animation
 
 		auto& player = GetLaraInfo(item);
 		if (player.Control.HandStatus != HandStatus::Special)
-		{
 			player.Control.HandStatus = HandStatus::Free;
-			ArmsRace::EmptyHands(item);
-		}
 	}
 
 	void DeactivateCommand::Execute(ItemInfo& item, bool isFrameBased) const

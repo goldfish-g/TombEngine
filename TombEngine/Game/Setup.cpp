@@ -2,7 +2,6 @@
 #include "Game/Setup.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_item.h"
 #include "Game/control/flipeffect.h"
@@ -257,8 +256,6 @@ void InitializeObjects()
 
 	// User defined objects
 	CustomObjects();
-
-	ArmsRace::InitializeObjects();
 
 	CurrentSequence = 0;
 	SequenceResults[0][1][2] = 0;

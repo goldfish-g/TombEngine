@@ -2,7 +2,6 @@
 #include "Game/Lara/lara_one_gun.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/camera.h"
 #include "Game/collision/collide_item.h"
 #include "Game/collision/Los.h"
@@ -387,8 +386,7 @@ bool FireShotgun(ItemInfo& laraItem)
 	auto& player = *GetLaraInfo(&laraItem);
 
 	auto& ammo = GetAmmo(player, LaraWeaponType::Shotgun);
-	bool isFreeShot = ArmsRace::IsFreeShot(laraItem);
-	if (!ammo.HasInfinite() && !ammo.GetCount() && !isFreeShot)
+	if (!ammo.HasInfinite() && !ammo.GetCount())
 		return false;
 
 	auto armOrient = EulerAngles(
@@ -414,13 +412,13 @@ bool FireShotgun(ItemInfo& laraItem)
 			hasFired = true;
 
 		// HACK: Compensate for spending 6 units of shotgun ammo. -- Lwmte, 18.11.22
-		if (!ammo.HasInfinite() && !isFreeShot)
+		if (!ammo.HasInfinite())
 			ammo++;
 	}
 
 	if (hasFired)
 	{
-		if (!ammo.HasInfinite() && !isFreeShot)
+		if (!ammo.HasInfinite())
 			ammo--;
 
 		auto offset = g_GameFlow->GetSettings()->Weapons[(int)LaraWeaponType::Shotgun - 1].MuzzleOffset.ToVector3i();
@@ -916,9 +914,8 @@ bool FireRocket(ItemInfo& laraItem)
 {
 	auto& player = *GetLaraInfo(&laraItem);
 	auto& ammo = GetAmmo(player, LaraWeaponType::RocketLauncher);
-	bool isFreeShot = ArmsRace::IsFreeShot(laraItem);
 
-	if (!ammo && !isFreeShot)
+	if (!ammo)
 		return false;
 
 	short itemNumber = CreateItem();
@@ -929,7 +926,7 @@ bool FireRocket(ItemInfo& laraItem)
 	rocketItem.ObjectNumber = ID_ROCKET;
 	rocketItem.RoomNumber = laraItem.RoomNumber;
 
-	if (!ammo.HasInfinite() && !isFreeShot)
+	if (!ammo.HasInfinite())
 		ammo--;
 
 	auto offset = g_GameFlow->GetSettings()->Weapons[(int)LaraWeaponType::RocketLauncher - 1].MuzzleOffset.ToVector3i();
@@ -1055,9 +1052,8 @@ bool FireCrossbow(ItemInfo& laraItem, const std::optional<Pose>& pose)
 {
 	auto& player = *GetLaraInfo(&laraItem);
 	auto& ammo = GetAmmo(player, LaraWeaponType::Crossbow);
-	bool isFreeShot = ArmsRace::IsFreeShot(laraItem);
 
-	if (!ammo && !isFreeShot)
+	if (!ammo)
 		return false;
 
 	short itemNumber = CreateItem();
@@ -1068,7 +1064,7 @@ bool FireCrossbow(ItemInfo& laraItem, const std::optional<Pose>& pose)
 	boltItem.ObjectNumber = ID_CROSSBOW_BOLT;
 	boltItem.Model.Color = NEUTRAL_COLOR;
 
-	if (!ammo.HasInfinite() && !isFreeShot)
+	if (!ammo.HasInfinite())
 		ammo--;
 
 	if (pose.has_value())
@@ -1236,9 +1232,7 @@ void LasersightWeaponHandler(ItemInfo& item, LaraWeaponType weaponType)
 	if (player.Control.Weapon.Timer != 0.0f)
 		player.Control.Weapon.Timer -= 1.0f;
 
-	bool isFreeShot = ArmsRace::IsFreeShot(item);
-
-	if (!IsHeld(In::Action) || player.Control.Weapon.Interval != 0.0f || (!ammo && !isFreeShot))
+	if (!IsHeld(In::Action) || player.Control.Weapon.Interval != 0.0f || !ammo)
 	{
 		if (!IsHeld(In::Action))
 		{
@@ -1253,7 +1247,7 @@ void LasersightWeaponHandler(ItemInfo& item, LaraWeaponType weaponType)
 			player.Control.Weapon.Interval = 16.0f;
 			isFiring = true;
 
-			if (!ammo.HasInfinite() && !isFreeShot)
+			if (!ammo.HasInfinite())
 				ammo--;
 
 			Camera.bounce = -16 - (GetRandomControl() & 0x1F);
@@ -1579,9 +1573,6 @@ void HandleProjectile(ItemInfo& projectile, ItemInfo& emitter, const Vector3i& p
 	}
 
 	TestProjectileNewRoom(projectile, pointColl);
-
-	if (ArmsRace::IgniteFires(projectile, prevPos, hasHit))
-		hasHit = hasHitNotByEmitter = true;
 
 	// Decrease launch timer (only if projectile is not harpoon or harpoon has hit wall).
 	if (type != ProjectileType::Harpoon || hasHit)

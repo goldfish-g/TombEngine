@@ -3,7 +3,6 @@
 
 #include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_room.h"
 #include "Game/collision/floordata.h"
 #include "Game/collision/Point.h"
@@ -1308,8 +1307,7 @@ void ExplodingDeath(short itemNumber, short flags)
 
 int GetFreeShockwave()
 {
-	int count = ArmsRace::Enabled ? MAX_SHOCKWAVE : 16;
-	for (int i = 0; i < count; i++)
+	for (int i = 0; i < MAX_SHOCKWAVE; i++)
 	{
 		if (!ShockWaves[i].life)
 			return i;
@@ -1322,10 +1320,6 @@ void TriggerShockwave(Pose* pos, short innerRad, short outerRad, int speed, unsi
 {
 	int s = GetFreeShockwave();
 	SHOCKWAVE_STRUCT* sptr;
-
-	// A shockwave that hurts must not be left out.
-	if (ArmsRace::Enabled && damage && s == -1)
-		s = 0;
 
 	if (s != -1)
 	{

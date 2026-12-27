@@ -2,7 +2,6 @@
 #include "Objects/TR5/Entity/tr5_roman_statue.h"
 
 #include "Game/Animation/Animation.h"
-#include "Game/ArmsRace/ArmsRace.h"
 #include "Game/collision/collide_room.h"
 #include "Game/control/box.h"
 #include "Game/effects/debris.h"
@@ -81,7 +80,7 @@ namespace TEN::Entities::Creatures::TR5
 	{
 		pos = GetJointPosition(item, joint, pos);
 
-		if (!(GetRandomControl() & 0x1F) && !ArmsRace::Enabled)
+		if (!(GetRandomControl() & 0x1F))
 		{
 			int fxNumber = CreateNewEffect(item->RoomNumber, ID_BODY_PART, Pose(pos, EulerAngles(0, 2 * GetRandomControl(), 0)));
 			if (fxNumber != NO_VALUE)
@@ -274,8 +273,6 @@ namespace TEN::Entities::Creatures::TR5
 		item->Pose.Position.z += 486 * phd_cos(item->Pose.Orientation.y + ANGLE(90.0f));
 
 		memset(&RomanStatueData, 0, sizeof(RomanStatueInfo));
-
-		ArmsRace::InitializeStatue(*item);
 	}
 
 	void RomanStatueControl(short itemNumber)
@@ -290,17 +287,10 @@ namespace TEN::Entities::Creatures::TR5
 		short joint0 = 0;
 		short joint1 = 0;
 		short joint2 = 0;
-
-		bool hasShed = ArmsRace::BeginStatueUpdate(*item);
-
 		auto prevMeshSwapBits = item->Model.MeshIndex;
 
 		// At determined HP values, the statue sheds material.
-		if (hasShed)
-		{
-			// Arms Race's statue has its own stages.
-		}
-		else if (item->HitPoints < 1 && !item->TestMeshSwapFlags(MS_HEAVY_DMG))
+		if (item->HitPoints < 1 && !item->TestMeshSwapFlags(MS_HEAVY_DMG))
 		{
 			ExplodeItemNode(item, 16, 0, 8);
 			item->MeshBits |= MS_HEAVY_DMG;
@@ -448,9 +438,7 @@ namespace TEN::Entities::Creatures::TR5
 
 					color = (deltaFrame2 * ((GetRandomControl() & 0x3F) + 128)) / 16;
 
-					if (ArmsRace::IsStatueBurning(*item))
-						SpawnDynamicLight(pos2.x, pos2.y, pos2.z, 16, 235, 100, 52);
-					else if (item->TriggerFlags)
+					if (item->TriggerFlags)
 						SpawnDynamicLight(pos2.x, pos2.y, pos2.z, 16, 0, color, color / 2);
 					else
 						SpawnDynamicLight(pos2.x, pos2.y, pos2.z, 16, 0, color / 2, color);
@@ -821,8 +809,6 @@ namespace TEN::Entities::Creatures::TR5
 			default:
 				break;
 			}
-
-			ArmsRace::EndStatueUpdate(*item, ai);
 		}
 		else
 		{
@@ -859,7 +845,7 @@ namespace TEN::Entities::Creatures::TR5
 		CreatureJoint(item, 1, joint1);
 		CreatureJoint(item, 2, joint2);
 
-		if (ArmsRace::IsStatuePartBroken(*item, 10))
+		if (item->TestMeshSwapFlags(0x400))
 		{
 			auto pos = Vector3i(
 				(GetRandomControl() & 0x1F) - 16,
@@ -868,7 +854,7 @@ namespace TEN::Entities::Creatures::TR5
 			RomanStatueHitEffect(item, pos, 10);
 		}
 
-		if (ArmsRace::IsStatuePartBroken(*item, 4))
+		if (item->TestMeshSwapFlags(0x10))
 		{
 			auto pos = Vector3i(
 				-40,
@@ -877,7 +863,7 @@ namespace TEN::Entities::Creatures::TR5
 			RomanStatueHitEffect(item, pos, 4);
 		}
 
-		if (ArmsRace::IsStatuePartBroken(*item, 8))
+		if (item->TestMeshSwapFlags(0x100))
 		{
 			auto pos = Vector3i(
 				(GetRandomControl() & 0x3F) + 54,
