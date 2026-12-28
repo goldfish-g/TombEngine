@@ -50,13 +50,19 @@ PixelShaderInput VS(VertexShaderInput input)
 	float waterDepthFactor = Water && WaterEffectStrength > 0.0f ?
 		GetWaterEffectDepthFactor(input.Position, CamPositionWS.xyz, WaterEffectDepth) : 0.0f;
 	float moveStrength = Water ? waterDepthFactor * WaterEffectStrength : 1.0f;
+	if (MadeFor < MADE_FOR_2_0)
+		moveStrength = 1.0f;
 	float3 pos = Move(input.Position, input.Effects * weight, wibble * moveStrength);
 	float3 col = Glow(input.Color.xyz, input.Effects, wibble);
 
 	// Refraction
 	float4 screenPos = mul(float4(pos, 1.0f), ViewProjection);
 
-	if (CameraUnderwater != Water && WaterEffectStrength > 0.0f)
+	if (CameraUnderwater != Water && MadeFor < MADE_FOR_2_0)
+	{
+		screenPos.xy += GetWaterRefraction1_11(screenPos) * weight;
+	}
+	else if (CameraUnderwater != Water && WaterEffectStrength > 0.0f)
 	{
 		float depthAttenuation = CameraUnderwater ? 1.0f : smoothstep(0.0f, 1.0f,
 			GetWaterEffectDepthFactor(pos, CamPositionWS.xyz, WaterEffectDepth));

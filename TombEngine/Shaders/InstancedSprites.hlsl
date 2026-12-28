@@ -112,7 +112,11 @@ float4 PS(PixelShaderInput input) : SV_TARGET
 		output = DoLaserBeamEffect(input.Position, float4(ModulateColor(rawOutput.rgb), rawOutput.a), input.UV, FADE_FACTOR, Frame);
     }
 
-	output.xyz *= 1.0f - Luma(input.FogBulbs.xyz);
+	if (MadeFor >= MADE_FOR_1_8)
+		output.xyz *= 1.0f - Luma(input.FogBulbs.xyz);
+	else
+		output.xyz -= float3(input.FogBulbs.w, input.FogBulbs.w, input.FogBulbs.w);
+
 	output.xyz = saturate(output.xyz);
 
 	output = DoDistanceFogForPixel(output, float4(0.0f, 0.0f, 0.0f, 0.0f), input.DistanceFog);

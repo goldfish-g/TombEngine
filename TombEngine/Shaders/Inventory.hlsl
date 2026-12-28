@@ -63,6 +63,17 @@ PixelShaderInput VS(VertexShaderInput input)
 	return output;
 }
 
+// Up to 1.10, items in the menus had a grain.
+float3 AddNoise1_10(float3 color, float3 normal)
+{
+    float3 noise = SimplexNoise(color);
+    float3 grain;
+    grain.x = lerp(color.x, noise.x, dot(normal.xy, noise.xy)) * 0.9f;
+    grain.y = lerp(color.y, noise.y, dot(normal.xz, noise.xz)) * 0.75f;
+    grain.z = lerp(color.z, noise.z, dot(normal.yz, noise.yz)) * 0.8f;
+    return lerp(color, grain, dot(color.xy, color.yz) * 0.3f);
+}
+
 PixelShaderOutput PS(PixelShaderInput input) : SV_TARGET
 {
 	if (Animated && Type == 1)
@@ -96,7 +107,8 @@ PixelShaderOutput PS(PixelShaderInput input) : SV_TARGET
     l.Intensity = 0.3f;
     l.Type = LT_SUN;
     l.Direction = normalize(float3(-1.0f, -0.707f, -0.5f));
-    l.Color.xyz = ModulateColor(Objects[0].AmbientLight.xyz);
+    // Up to 1.10, a yellow light, whatever the item's.
+    l.Color.xyz = (MadeFor < MADE_FOR_1_11) ? float3(1.0f, 1.0f, 0.5f) : ModulateColor(Objects[0].AmbientLight.xyz);
 
     float3 lighting = DoDirectionalLight(pos, normal, l);
     lighting += DoSpecularSun(normal, l, input.Sheen, specular, roughness);
@@ -105,6 +117,8 @@ PixelShaderOutput PS(PixelShaderInput input) : SV_TARGET
      // Emissive material
     output.Color.xyz += lighting * output.Color.a;
     output.Color.xyz = saturate(output.Color.xyz);
+    if (MadeFor < MADE_FOR_1_11)
+        output.Color.xyz = AddNoise1_10(output.Color.xyz, normal);
     
     output.Emissive = float4(emissive, 1.0f);
 	
