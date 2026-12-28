@@ -59,9 +59,9 @@ cbuffer CBCamera : register(b0)
 	ShaderFogBulb FogBulbs[MAX_FOG_BULBS];
 	//--
 	int MadeFor; // The TombEngine the level was made for, see MADE_FOR_2_0.
-	int CBCamera_Padding0;
-	int CBCamera_Padding1;
-	int CBCamera_Padding2;
+	float LightLimit; // What one point or spot light can add to a color, before ModulateColor.
+	float OldSpotLight; // 1 where spot lights have their formula from before 1.7, 0 otherwise.
+	float OldSpotShine; // 1 where their shine has its formula from before 1.10, 0 otherwise.
 };
 
 #endif

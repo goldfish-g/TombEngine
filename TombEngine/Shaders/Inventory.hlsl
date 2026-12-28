@@ -105,6 +105,7 @@ PixelShaderOutput PS(PixelShaderInput input) : SV_TARGET
 
     ShaderLight l;
     l.Intensity = 0.3f;
+    l.Shine = 0.3f;
     l.Type = LT_SUN;
     l.Direction = normalize(float3(-1.0f, -0.707f, -0.5f));
     // Up to 1.10, a yellow light, whatever the item's.

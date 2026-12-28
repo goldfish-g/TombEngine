@@ -41,7 +41,7 @@ struct ShaderLight
 	float Out;
 	float InRange;
     float OutRange;
-    int ShaderLight_Padding0;
+    float Shine; // Intensity of what the light leaves on shiny surfaces.
 };
 
 struct ShaderFogBulb

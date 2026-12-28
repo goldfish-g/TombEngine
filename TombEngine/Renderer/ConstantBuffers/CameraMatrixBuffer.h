@@ -53,7 +53,9 @@ namespace TEN::Renderer::ConstantBuffers
 		ShaderFogBulb FogBulbs[MAX_FOG_BULBS_DRAW];
 		//--
 		int MadeFor = g_Level.MadeFor;
-		int Padding0[3] = {};
+		float LightLimit = (g_Level.MadeFor < MADE_FOR_2_0) ? 0.5f : 1.0f; // Before 2.0, a light could add half of what it can since.
+		float OldSpotLight = (g_Level.MadeFor < MADE_FOR_1_7) ? 1.0f : 0.0f;
+		float OldSpotShine = (g_Level.MadeFor < MADE_FOR_1_10) ? 1.0f : 0.0f;
 	};
 }
 

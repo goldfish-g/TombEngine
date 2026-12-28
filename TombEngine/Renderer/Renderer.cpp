@@ -164,9 +164,15 @@ namespace TEN::Renderer
 		_graphicsDevice->BindTexture(registerType, target);
 	}
 
-	int Renderer::BindLight(RendererLight& light, ShaderLight* lights, int index)
+	int Renderer::BindLight(RendererLight& light, ShaderLight* lights, int index, float fade)
 	{
-		memcpy(&lights[index], &light, sizeof(ShaderLight));
+		memcpy(&lights[index], &light, offsetof(ShaderLight, Shine));
+
+		// Up to 1.5, no point or spot light was stronger than 1, and up to 1.9.2, no light's shine.
+		float intensity = light.Intensity * fade;
+		bool isLimited = (g_Level.MadeFor < MADE_FOR_1_7 && (light.Type == LightType::Point || light.Type == LightType::Spot));
+		lights[index].Intensity = isLimited ? std::clamp(intensity, 0.0f, 1.0f) : intensity;
+		lights[index].Shine = (g_Level.MadeFor < MADE_FOR_1_10) ? std::clamp(intensity, 0.0f, 1.0f) : intensity;
 
 		// Precalculate ranges so that it's not recalculated in shader for every pixel.
 		if (light.Type == LightType::Spot)
@@ -245,8 +251,7 @@ namespace TEN::Renderer
 			if (fadedCoeff == 0.0f)
 				continue;
 
-			lightTypeMask = lightTypeMask | BindLight(*lights[i], _stObjects.Objects[0].Lights, numLights);
-			_stObjects.Objects[0].Lights[numLights].Intensity *= fadedCoeff;
+			lightTypeMask = lightTypeMask | BindLight(*lights[i], _stObjects.Objects[0].Lights, numLights, fadedCoeff);
 			numLights++;
 		}
 
