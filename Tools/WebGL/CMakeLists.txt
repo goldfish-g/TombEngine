@@ -113,6 +113,8 @@ target_link_options(TombEngine PRIVATE
     -sMAX_WEBGL_VERSION=2
     -sALLOW_MEMORY_GROWTH
     -sMAXIMUM_MEMORY=4GB
+    # Lets the engine note when the browser refuses more (Specific/Platform/Web/WebMemory.cpp).
+    -Wl,--wrap=emscripten_resize_heap
     -sINITIAL_MEMORY=512MB
     -sSTACK_SIZE=8MB
     # The engine's threads come from workers started with the page: the parallel

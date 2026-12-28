@@ -3,6 +3,7 @@
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 #include "Specific/Platform/Web/WebFiles.h"
+#include "Specific/Platform/Web/WebMemory.h"
 #endif
 
 #include <lz4.h>
@@ -1545,6 +1546,7 @@ bool LoadLevel(const std::string& path, bool partial)
 		TEN::Platform::ReleaseFile(requestedLevel);
 	requestedLevel = path;
 	TEN::Platform::RequestFile(path);
+	TEN::Platform::ForgetRefusedMemory();
 #endif
 
 	auto stream = std::ifstream(fsPath, std::ios::binary);
@@ -1708,6 +1710,13 @@ bool LoadLevel(const std::string& path, bool partial)
 		StopSoundTracks(SOUND_XFADETIME_LEVELJUMP);
 
 		TENLog("Error while loading level: " + std::string(ex.what()), LogLevel::Error);
+
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+		// The player would only see the title again, or the game gone if that doesn't load either.
+		if (TEN::Platform::WasMemoryRefused())
+			g_Platform->ShowErrorMessage("This device ran out of memory.");
+#endif
+
 		loadedSuccessfully = false;
 		SystemNameHash = 0;
 	}
