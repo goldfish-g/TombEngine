@@ -38,6 +38,14 @@ namespace TEN::Input
 		bool	Active	= false;
 	};
 
+	// How the controls stand on the screen.
+	struct TouchFit
+	{
+		float ButtonScale = 0.0f;
+		float StickScale  = 0.0f;
+		float Lift		  = 0.0f; // How far above their usual place the buttons at the right stand.
+	};
+
 	struct TouchFinger
 	{
 		SDL_FingerID ID		  = 0;
@@ -73,6 +81,7 @@ namespace TEN::Input
 	constexpr auto FINGER_RADIUS		= 0.020f;
 	constexpr auto BORDER_RATIO			= 0.004f;
 	constexpr auto ICON_SCALE			= 1.4f;
+	constexpr auto FIT_STEP_COUNT		= 12; // How often the size of controls that find no room is halved in the search for it.
 
 	// Alphas of TRX's touch controls. The circle SVGs have the colours of a pressed button,
 	// which the rest show fainter (TRX: 120 of 210 for the disc, 120 of 220 for the ring).
@@ -111,6 +120,94 @@ namespace TEN::Input
 			KeyStates[index] = isPressed;
 	}
 
+	// How far the buttons at the right have to move up, so that the stick takes none of the presses
+	// on them. That is not at all while it does not reach them.
+	static float GetButtonLift(float buttonRef, float stickRef)
+	{
+		const auto& stickDef = TOUCH_BUTTON_DEFS[0];
+
+		float lift = 0.0f;
+		bool isClear = false;
+		while (!isClear)
+		{
+			isClear = true;
+			for (const auto& def : TOUCH_BUTTON_DEFS)
+			{
+				if (def.Anchor != TouchAnchor::BottomRight)
+					continue;
+
+				float dx = ScreenSize.x - (def.OffsetX * buttonRef) - (stickDef.OffsetX * stickRef);
+				float dy = (def.OffsetY * buttonRef) + lift - (stickDef.OffsetY * stickRef);
+				float reach = (stickDef.Radius * stickRef * HIT_GENEROSITY) + (def.Radius * buttonRef);
+				if (((dx * dx) + (dy * dy)) < (reach * reach))
+				{
+					// Half a pixel more, or rounding could bring it back here.
+					lift += sqrt((reach * reach) - (dx * dx)) - dy + 0.5f;
+					isClear = false;
+				}
+			}
+		}
+
+		return lift;
+	}
+
+	// Whether the buttons at the right have room at these sizes. Where they moved up, they have to stay
+	// below the area in which those at the top react, or a press on the highest one would open a menu as well.
+	static bool TryFit(TouchFit& fit)
+	{
+		float ref = std::min(ScreenSize.x, ScreenSize.y);
+		float buttonRef = ref * fit.ButtonScale;
+
+		fit.Lift = GetButtonLift(buttonRef, ref * fit.StickScale * STICK_BASE_SCALE);
+		if (fit.Lift <= 0.0f)
+			return true;
+
+		float topBar = 0.0f;
+		float highest = 0.0f;
+		for (const auto& def : TOUCH_BUTTON_DEFS)
+		{
+			if (def.Anchor == TouchAnchor::TopCenter)
+			{
+				topBar = std::max(topBar, (def.OffsetY + (def.Radius * HIT_GENEROSITY) + FINGER_RADIUS) * buttonRef);
+			}
+			else if (def.Anchor == TouchAnchor::BottomRight)
+			{
+				highest = std::max(highest, (def.OffsetY + def.Radius) * buttonRef);
+			}
+		}
+
+		return ((highest + fit.Lift) <= (ScreenSize.y - topBar));
+	}
+
+	// The controls have the sizes the player picked. Where the stick would lie on buttons at those sizes,
+	// the buttons move up until it does not, all of them together. Only where the screen is not high enough
+	// for that, buttons and stick get smaller, both by the same factor and no more than they have to.
+	static TouchFit GetFit()
+	{
+		const auto wanted = TouchFit{ GetSettings().TouchButtonScale, GetSettings().TouchStickScale };
+
+		auto fit = wanted;
+		if (TryFit(fit))
+			return fit;
+
+		auto result = TouchFit{};
+		float fitting = 0.0f;
+		float step = 1.0f;
+		for (int i = 0; i < FIT_STEP_COUNT; i++)
+		{
+			step /= 2.0f;
+			fit.ButtonScale = wanted.ButtonScale * (fitting + step);
+			fit.StickScale = wanted.StickScale * (fitting + step);
+			if (TryFit(fit))
+			{
+				fitting += step;
+				result = fit;
+			}
+		}
+
+		return result;
+	}
+
 	static void ComputeLayout()
 	{
 		Buttons.clear();
@@ -118,8 +215,9 @@ namespace TEN::Input
 			return;
 
 		float ref = std::min(ScreenSize.x, ScreenSize.y);
-		float buttonScale = GetSettings().TouchButtonScale;
-		float stickScale = GetSettings().TouchStickScale * STICK_BASE_SCALE;
+		auto fit = GetFit();
+		float buttonScale = fit.ButtonScale;
+		float stickScale = fit.StickScale * STICK_BASE_SCALE;
 
 		FingerRadius = FINGER_RADIUS * ref * buttonScale;
 		BorderWidth = BORDER_RATIO * ref * buttonScale;
@@ -142,7 +240,7 @@ namespace TEN::Input
 				break;
 
 			case TouchAnchor::BottomRight:
-				button.Center = Vector2(ScreenSize.x - offset.x, ScreenSize.y - offset.y);
+				button.Center = Vector2(ScreenSize.x - offset.x, ScreenSize.y - offset.y - fit.Lift);
 				break;
 
 			case TouchAnchor::TopCenter:
