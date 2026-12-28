@@ -94,6 +94,11 @@ title level). The sources are read from `TombEngine.vcxproj`.
   fixes the latter from the start, in percent, and `Module.tenWebFirstSceneScale` is only what
   the engine begins with: a page can keep what `TENWebGetFrameStat(24)` says the game held.
   `ten-web/meter.js` in the super repo uses them.
+- **Levels of older versions** - the converter of the super repo brings them to 2.0. Where 2.0 would
+  light one differently, the last number of the level's version, which Tomb Editor leaves at 0,
+  says so: 0x80 in it means made before 1.10.1, when a face without a direction (not a number, or
+  nothing, in the level file) got no light from lamps and the sun. The renderer marks such faces
+  in the fourth part of their normals (`Renderer::IsUnlitFace`). Any other level is drawn as on Windows.
 - **Main loop** - `Specific/EngineMain.cpp` runs the window's events and the frames
   from the page's loop instead of its own.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,

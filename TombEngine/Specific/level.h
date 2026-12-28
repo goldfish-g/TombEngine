@@ -157,6 +157,7 @@ struct LevelData
 	std::vector<SPRITE>			 Sprites = {};
 	std::vector<MirrorData>		 Mirrors = {};
 	std::string					 PropertyBlob = {};
+	bool						 HasUnlitFaces = false; // Faces without a direction get no light, as before 1.10.1.
 };
 
 extern const std::vector<GAME_OBJECT_ID> BRIDGE_OBJECT_IDS;

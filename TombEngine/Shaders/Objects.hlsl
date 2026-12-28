@@ -21,7 +21,7 @@ struct PixelShaderInput
 {
 	float4 Position: SV_POSITION;
 	float3 WorldPosition: POSITION0;
-	float3 Normal: NORMAL;
+	float4 Normal: NORMAL;
 	float2 UV: TEXCOORD0;
 	float4 Color: COLOR;
 	float Sheen : SHEEN;
@@ -86,7 +86,7 @@ PixelShaderInput VS(VertexShaderInput input, uint InstanceID : SV_InstanceID)
 	output.Bone = input.BoneIndex[0];
 	output.WorldPosition = worldPosition.xyz;
 
-	output.Normal = normalize(mul(input.Normal.xyz, (float3x3) world).xyz);
+	output.Normal = float4(normalize(mul(input.Normal.xyz, (float3x3) world).xyz), input.Normal.w);
 	output.Tangent = normalize(mul(input.Tangent.xyz, (float3x3) world).xyz);
 	output.Binormal = SafeNormalize(mul(cross(input.Normal.xyz, input.Tangent.xyz), (float3x3) world).xyz);
 	output.FaceNormal = normalize(mul(input.FaceNormal.xyz, (float3x3) world).xyz);
@@ -117,9 +117,9 @@ PixelShaderOutput PS(PixelShaderInput input)
 
 	float3 emissive = EmissiveTexture.Sample(AnisotropicClampSampler, input.UV).xyz * GetEmissiveIntensity();
 
-	float3x3 TBN = float3x3(input.Tangent, input.Binormal, input.Normal);
+	float3x3 TBN = float3x3(input.Tangent, input.Binormal, input.Normal.xyz);
 	float3 normal = ConvertAnimNormal(UnpackNormalMap(NormalTexture.Sample(AnisotropicClampSampler, input.UV)));
-	normal = EnsureNormal(mul(normal, TBN), input.WorldPosition);
+	normal = EnsureNormal(mul(normal, TBN), input.Normal, input.WorldPosition);
 
 	// Material effects
 	tex.xyz = CalculateReflections(input.WorldPosition, tex.xyz, normal, specular);
@@ -148,6 +148,9 @@ PixelShaderOutput PS(PixelShaderInput input)
 		int lightCount = numLights & LT_MASK;
 		for (int i = 0; i < lightCount; i++)
 			AddLight(sum, Objects[input.InstanceID].Lights[i], lightTypeMask, input.WorldPosition, normal, input.Sheen, specular, roughness);
+
+		if (input.Normal.w > 0.0f)
+			sum.Specular = float3(0.0f, 0.0f, 0.0f);
 
 		color = CombineLights(sum, ModulateColor(ambient), vertexColor, tex.xyz, input.FogBulbs.w, emissive);
 	}

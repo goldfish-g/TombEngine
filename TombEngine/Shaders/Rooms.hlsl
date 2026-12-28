@@ -16,7 +16,7 @@ struct PixelShaderInput
 {
 	float4 Position: SV_POSITION;
 	float3 WorldPosition: POSITION0;
-	float3 Normal: NORMAL;
+	float4 Normal: NORMAL;
 	float2 UV: TEXCOORD0;
 	float4 Color: COLOR;
 	float Sheen : SHEEN;
@@ -69,7 +69,7 @@ PixelShaderInput VS(VertexShaderInput input)
 	}
 	
 	output.Position = screenPos;
-    output.Normal = input.Normal.xyz;
+    output.Normal = input.Normal;
     output.Color = float4(col, input.Color.w);
 	output.PositionCopy = screenPos;
     output.UV = GetUVPossiblyAnimated(input.UV, DecodeIndexInPoly(input.Effects), DecodeAnimationFrameOffset(input.AnimationFrameOffsetIndexHash));
@@ -104,9 +104,9 @@ PixelShaderOutput PS(PixelShaderInput input)
 
 	float3 emissive = EmissiveTexture.Sample(AnisotropicClampSampler, input.UV).xyz * GetEmissiveIntensity();
 	
-    float3x3 TBN = float3x3(input.Tangent, input.Binormal, input.Normal);
+    float3x3 TBN = float3x3(input.Tangent, input.Binormal, input.Normal.xyz);
 	float3 normal = ConvertAnimNormal(UnpackNormalMap(NormalTexture.Sample(AnisotropicClampSampler, input.UV)));
-    normal = EnsureNormal(mul(normal, TBN), input.WorldPosition);
+    normal = EnsureNormal(mul(normal, TBN), input.Normal, input.WorldPosition);
 
     // Material effects
 	float3 blendedNormal = normalize(lerp(input.FaceNormal, normal, 0.1f)); // TODO: Make alpha customizable

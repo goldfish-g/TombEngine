@@ -722,7 +722,25 @@ namespace TEN::Renderer
 			return packed;
 		}
 
-		static inline unsigned int PackVector3(Vector3 n)
+		// Before 1.10.1, a face without a direction (NaN or nothing in the level file) got no light at all,
+		// only its room's. Since then it is lit as if it faced the camera.
+		static inline bool IsUnlitFace(const Vector3& normal, const Vector3& tangent, const Vector3& binormal, bool isRoom)
+		{
+			if (!g_Level.HasUnlitFaces)
+				return false;
+
+			float normalLength = normal.LengthSquared();
+			float tangentLength = tangent.LengthSquared();
+			float binormalLength = binormal.LengthSquared();
+
+			// Rooms used the directions as they are, objects at length 1, which nothing can be brought to.
+			if (isRoom)
+				return (std::isnan(normalLength + tangentLength + binormalLength) || (normalLength + tangentLength + binormalLength) == 0.0f);
+
+			return !(normalLength > 0.0f && tangentLength > 0.0f && binormalLength > 0.0f);
+		}
+
+		static inline unsigned int PackVector3(Vector3 n, bool isUnlit = false)
 		{
 			if (n.Length() > EPSILON)
 				n.Normalize();
@@ -736,7 +754,7 @@ namespace TEN::Renderer
 			const unsigned char X = (unsigned char)(ToS8(n.x));
 			const unsigned char Y = (unsigned char)(ToS8(n.y));
 			const unsigned char Z = (unsigned char)(ToS8(n.z));
-			const unsigned char W = (unsigned char)(ToS8(0.0f));
+			const unsigned char W = (unsigned char)(ToS8(isUnlit ? 1.0f : 0.0f));
 
 			// Little-endian: memoria [R][G][B][A], come DXGI_FORMAT_R8G8B8A8_SNORM
 			return (unsigned int)X | ((unsigned int)Y << 8) | ((unsigned int)Z << 16) | ((unsigned int)W << 24);

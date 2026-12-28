@@ -480,7 +480,7 @@ namespace TEN::Renderer
 
 						bucket.Centre += vertex->Position;
 
-						vertex->Normal = PackVector3(poly.normals[k]);
+						vertex->Normal = PackVector3(poly.normals[k], IsUnlitFace(poly.normals[k], poly.tangents[k], poly.binormals[k], true));
 						vertex->UV = poly.textureCoordinates[k];
 						vertex->Color = VectorColorToRGBA(Vector4(room.colors[index].x, room.colors[index].y, room.colors[index].z, 1.0f));
 						vertex->Tangent = PackVector3(poly.tangents[k]);
@@ -956,7 +956,7 @@ namespace TEN::Renderer
 					vertex.Position.y = meshPtr->positions[v].y;
 					vertex.Position.z = meshPtr->positions[v].z;
 					 
-					vertex.Normal = PackVector3(Vector3(poly->normals[k].x, poly->normals[k].y, poly->normals[k].z));
+					vertex.Normal = PackVector3(poly->normals[k], IsUnlitFace(poly->normals[k], poly->tangents[k], poly->binormals[k], false));
 					vertex.Tangent = PackVector3(Vector3(poly->tangents[k].x, poly->tangents[k].y, poly->tangents[k].z));
 
 					vertex.FaceNormal = PackVector3(poly->normal);

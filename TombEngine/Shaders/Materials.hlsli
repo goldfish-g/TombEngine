@@ -245,4 +245,10 @@ inline float3 EnsureNormal(float3 n, float3 worldPos)
     return normalize(n);
 }
 
+// normal.w: above 0 on a face that gets no light (Renderer::IsUnlitFace).
+inline float3 EnsureNormal(float3 n, float4 normal, float3 worldPos)
+{
+    return (normal.w > 0.0f) ? float3(0, 0, 0) : EnsureNormal(n, worldPos);
+}
+
 #endif
