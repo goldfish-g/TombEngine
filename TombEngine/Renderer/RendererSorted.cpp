@@ -1025,7 +1025,7 @@ namespace TEN::Renderer
 			_stObjects.Objects[0].Color = objectInfo->Effect->Color;
 			_stObjects.Objects[0].AmbientLight = objectInfo->Effect->AmbientLight;
 			_stObjects.Objects[0].LightMode = (int)LightMode::Dynamic;
-			BindInstancedStaticLights(objectInfo->Effect->LightsToDraw, 0);
+			BindInstancedStaticLights(objectInfo->Effect->LightsToDraw, 0, true);
 
 			// Only Objects[0] is used, so upload just the CB prefix.
 			UpdateConstantBuffer(&_stObjects, _cbObjects.get(), GetObjectsBufferPrefixSize(1));

@@ -187,6 +187,10 @@ namespace TEN::Renderer
 
 		lights[index].Direction.Normalize();
 
+		// In 1.0, a spot light shone on objects the other way.
+		if (light.Type == LightType::Spot && g_Level.MadeFor < MADE_FOR_1_1)
+			lights[index].Direction = -lights[index].Direction;
+
 		// Bitmask light type to filter it in the shader later.
 		return (1 << (31 - (int)light.Type));
 	}
@@ -201,19 +205,24 @@ namespace TEN::Renderer
 		_stRoom.NumRoomLights = (int)lights.size() | lightTypeMask;
 	}
 
-	void Renderer::BindInstancedStaticLights(std::vector<RendererLight*>& lights, int instanceID)
+	void Renderer::BindInstancedStaticLights(std::vector<RendererLight*>& lights, int instanceID, bool isEffect)
 	{
 		int lightTypeMask = 0;
 
 		for (int i = 0; i < lights.size(); i++)
 			lightTypeMask = lightTypeMask | BindLight(*lights[i], _stObjects.Objects[instanceID].Lights, i);
 
-		_stObjects.Objects[instanceID].NumLights = (int)lights.size() | lightTypeMask;
+		// From 1.7 to 1.11.1, statics and swarm objects received shadows.
+		bool shadow = !isEffect && g_Level.MadeFor >= MADE_FOR_1_7 && g_Level.MadeFor < MADE_FOR_2_0;
+
+		_stObjects.Objects[instanceID].NumLights = (int)lights.size() | lightTypeMask | (shadow ? SHADOWABLE_MASK : 0);
 	}
 
 	void Renderer::BindMoveableLights(std::vector<RendererLight*>& lights, int roomNumber, int prevRoomNumber, float fade, bool shadow)
 	{
-		constexpr int SHADOWABLE_MASK = (1 << 16);
+		// Up to 1.5, only rooms received shadows.
+		if (g_Level.MadeFor < MADE_FOR_1_7)
+			shadow = false;
 
 		int lightTypeMask = 0;
 		int numLights = 0;

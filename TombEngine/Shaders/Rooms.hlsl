@@ -127,7 +127,11 @@ PixelShaderOutput PS(PixelShaderInput input)
 
 	for (int i = 0; i < numLights; i++)
 	{
-		if (onlyPointLights)
+		if (MadeFor < MADE_FOR_1_7)
+		{
+			lighting += ModulateColor(DoRoomLight1_5(input.WorldPosition, normal, RoomLights[i]));
+		}
+		else if (onlyPointLights)
 		{
 			lighting += ModulateColor(DoPointLight(input.WorldPosition, normal, RoomLights[i])) * ROOM_LIGHT_COEFF;
 			lighting += ModulateColor(DoSpecularPoint(input.WorldPosition, normal, RoomLights[i], 0.0f, specular, roughness));

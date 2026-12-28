@@ -11,6 +11,42 @@ float3 ModulateColor(float3 color)
     return (color * COLOR_MODULATION_SCALE);
 }
 
+// What one point or spot light can add to a color, before ModulateColor: before 2.0, half of what it can since.
+float LightLimit()
+{
+    return (MadeFor < MADE_FOR_2_0) ? 1.0f / COLOR_MODULATION_SCALE : 1.0f;
+}
+
+// Up to 1.5, no point or spot light was stronger than 1, and up to 1.9.2, no light's shine.
+float LightIntensity(float intensity)
+{
+    return (MadeFor < MADE_FOR_1_7) ? saturate(intensity) : intensity;
+}
+
+float ShineIntensity(float intensity)
+{
+    return (MadeFor < MADE_FOR_1_10) ? saturate(intensity) : intensity;
+}
+
+// How much of a spot light gets to a point: what its cone leaves, from the cosines of its inner and outer angle, and
+// what the distance leaves. Its light has this formula since 1.7, its shine since 1.10.
+float2 SpotAttenuation(float cosine, float2 cone, float dist, float2 range, int since)
+{
+    if (MadeFor < since)
+    {
+        float2 angles = max(cosine - cone, 0.0f) / max(1.0f - cone, EPSILON);
+
+        // In 1.1.0 alone, the distance took nothing.
+        float falloff = (MadeFor == MADE_FOR_1_1) ? 1.0f : saturate((range.y - dist) / (range.y - range.x + 1.0f));
+
+        return float2(saturate(angles.x * 2.0f + angles.y), falloff);
+    }
+
+    float angleAttenuation = saturate((cosine - cone.y) / (cone.x - cone.y));
+    float distanceAttenuation = saturate((range.y - dist) / (range.y - range.x));
+    return float2(angleAttenuation, distanceAttenuation);
+}
+
 float3 GammaCorrection(float3 color)
 {
 	return saturate(pow(color, 1.0f / Gamma));
@@ -38,7 +74,7 @@ float3 DoSpecularPoint(float3 pos, float3 n, ShaderLight light, float strength, 
     float3 reflectDir = reflect(lightDir, n);
 
     float3 color = light.Color.xyz;
-    float intenSpec = lerp(saturate(specularIntensity), 1.0, m) * light.Intensity;
+    float intenSpec = lerp(saturate(specularIntensity), 1.0, m) * ShineIntensity(light.Intensity);
 			
     float expBase = RoughnessToExpMul(roughness);
     float expMul = lerp(expBase, 1.0, m);
@@ -60,7 +96,7 @@ float3 DoSpecularSun(float3 n, ShaderLight light, float strength, float specular
     float3 reflectDir = reflect(lightDir, n);
 
     float3 color = light.Color.xyz;
-    float intenSpec = lerp(saturate(specularIntensity), 1.0, m) * light.Intensity;
+    float intenSpec = lerp(saturate(specularIntensity), 1.0, m) * ShineIntensity(light.Intensity);
 
     float expBase = RoughnessToExpMul(roughness);
     float expMul = lerp(expBase, 1.0, m);
@@ -88,7 +124,7 @@ float3 DoSpecularSpot(float3 pos, float3 n, ShaderLight light, float strength, f
     float3 reflectDir = reflect(lightDir, n);
 
     float3 color = light.Color.xyz;
-    float intenSpec = lerp(saturate(specularIntensity), 1.0, m) * light.Intensity;
+    float intenSpec = lerp(saturate(specularIntensity), 1.0, m) * ShineIntensity(light.Intensity);
 			
     float expBase = RoughnessToExpMul(roughness);
     float expMul = lerp(expBase, 1.0, m);
@@ -100,10 +136,11 @@ float3 DoSpecularSpot(float3 pos, float3 n, ShaderLight light, float strength, f
     float spec = pow(vr, max(expVal, 1.0));
 	
     float cosine = dot(-lightDir, light.Direction.xyz);
-    float angleAttenuation = saturate((cosine - light.OutRange) / (light.InRange - light.OutRange));
-    float distanceAttenuation = saturate((light.Out - dist) / (light.Out - light.In));
+    float2 cone = float2(light.InRange, light.OutRange);
+    float2 range = float2(light.In, light.Out);
+    float2 reach = SpotAttenuation(cosine, cone, dist, range, MADE_FOR_1_10);
 
-    return angleAttenuation * distanceAttenuation * spec * color * intenSpec;
+    return reach.x * reach.y * spec * color * intenSpec;
 }
 
 float3 DoPointLight(float3 pos, float3 normal, ShaderLight light, bool ignoreColor = false)
@@ -116,7 +153,7 @@ float3 DoPointLight(float3 pos, float3 normal, ShaderLight light, bool ignoreCol
     float d = saturate(dot(normal, lightDir));
 
     if (!ignoreColor)
-		return saturate(light.Color.xyz * light.Intensity * attenuation * d);
+		return clamp(light.Color.xyz * LightIntensity(light.Intensity) * attenuation * d, 0.0f, LightLimit());
 		
 	return saturate(light.Intensity * attenuation * d);
 }
@@ -143,15 +180,24 @@ float3 DoSpotLight(float3 pos, float3 normal, ShaderLight light, bool ignoreColo
     float3 lightDir = normalize(lightVec);
 
     float cosine = dot(lightDir, light.Direction.xyz);
-    float angleAttenuation = saturate((cosine - light.OutRange) / (light.InRange - light.OutRange));
-    float distanceAttenuation = saturate((light.Out - distance) / (light.Out - light.In));
+    float2 cone = float2(light.InRange, light.OutRange);
+    float2 range = float2(light.In, light.Out);
+    float2 attenuation = SpotAttenuation(cosine, cone, distance, range, MADE_FOR_1_7);
 
     float d = saturate(dot(normal, -lightDir));
 
     if (!ignoreColor)
-		return saturate(light.Color.xyz * light.Intensity * angleAttenuation * distanceAttenuation * d);
+		return clamp(light.Color.xyz * LightIntensity(light.Intensity) * attenuation.x * attenuation.y * d, 0.0f, LightLimit());
 		
-	return saturate(light.Intensity * angleAttenuation * distanceAttenuation * d);
+	return saturate(light.Intensity * attenuation.x * attenuation.y * d);
+}
+
+// Up to 1.5, a light in motion lit a room without limit, less and less from its middle to its end.
+float3 DoRoomLight1_5(float3 pos, float3 normal, ShaderLight light)
+{
+    float3 lightVec = light.Position.xyz - pos;
+    float attenuation = saturate((light.Out - length(lightVec)) / light.Out);
+    return light.Color.xyz * (attenuation * attenuation * saturate(dot(normal, normalize(lightVec))));
 }
 
 void DoPointAndSpotLight(float3 pos, float3 normal, ShaderLight light, float specularIntensity, float roughness, out float3 pointOutput, out float3 spotOutput)
@@ -165,8 +211,8 @@ void DoPointAndSpotLight(float3 pos, float3 normal, ShaderLight light, float spe
     float angleAttenuation = saturate((cosine - light.OutRange) / (light.InRange - light.OutRange));
 
     float d = saturate(dot(normal, lightDir));
-    pointOutput = saturate(light.Color.xyz * light.Intensity * distanceAttenuation * d);
-    spotOutput  = saturate(light.Color.xyz * light.Intensity * angleAttenuation * distanceAttenuation * d);
+    pointOutput = clamp(light.Color.xyz * light.Intensity * distanceAttenuation * d, 0.0f, LightLimit());
+    spotOutput  = clamp(light.Color.xyz * light.Intensity * angleAttenuation * distanceAttenuation * d, 0.0f, LightLimit());
 
     pointOutput += DoSpecularSpot(pos, normal, light, 0.0f, specularIntensity, roughness);
     spotOutput += DoSpecularSpot(pos, normal, light, 0.0f, specularIntensity, roughness);
@@ -174,7 +220,9 @@ void DoPointAndSpotLight(float3 pos, float3 normal, ShaderLight light, float spe
 
 float3 DoDirectionalLight(float3 pos, float3 normal, ShaderLight light)
 {
-    float d = saturate(dot(-light.Direction.xyz, normal));
+    // In 1.0, the light of a sun went toward the zero point of the level.
+    float3 lightDir = (MadeFor < MADE_FOR_1_1) ? normalize(pos + light.Direction.xyz) : -light.Direction.xyz;
+    float d = saturate(dot(lightDir, normal));
     return light.Color.xyz * light.Intensity * d;
 }
 
@@ -428,7 +476,12 @@ float3 CombineLights(LightSum sum, float3 ambient, float3 vertex, float3 tex, fl
 	float3 shadow = saturate(sum.Shadow);
 	float3 diffuse = sum.Diffuse * tex;
 
-	float3 ambTex = (ambient - shadow) * tex;
+	// Up to 1.9.1, the light of the room gave no more than 1, and a shadow took no more than that light.
+	float3 roomLight = ambient - shadow;
+	if (MadeFor < MADE_FOR_1_9_2)
+		roomLight = saturate(roomLight);
+
+	float3 ambTex = roomLight * tex;
 	float3 combined = ambTex + diffuse + sum.Specular + emissive;
 
 	combined -= float3(fogBulbsDensity, fogBulbsDensity, fogBulbsDensity);

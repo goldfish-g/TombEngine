@@ -380,7 +380,7 @@ namespace TEN::Renderer
 		void BindTexture(TextureRegister registerType, ITextureBase* texture, SamplerStateRegister samplerType);
 		int  BindLight(RendererLight& light, ShaderLight* lights, int index);
 		void BindRoomLights(std::vector<RendererLight*>& lights);
-		void BindInstancedStaticLights(std::vector<RendererLight*>& lights, int instanceID);
+		void BindInstancedStaticLights(std::vector<RendererLight*>& lights, int instanceID, bool isEffect = false);
 		void BindMoveableLights(std::vector<RendererLight*>& lights, int roomNumber, int prevRoomNumber, float fade, bool shadow);
 		void BindRoomDecals(const std::vector<RendererDecal>& decals);
 		void BindRenderTargetAsTexture(TextureRegister registerType, IRenderTarget2D* target, SamplerStateRegister samplerType);

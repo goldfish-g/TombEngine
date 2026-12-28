@@ -4,6 +4,7 @@
 #include "./Samplers.hlsli"
 
 #define SHADOW_INTENSITY (0.6f)
+#define SHADOW_INTENSITY_1_5 (0.55f)
 #define SHADOW_BLUR      (2.0f)
 
 struct Sphere
@@ -85,6 +86,9 @@ float3 DoBlobShadows(float3 worldPos, float3 lighting)
     }
 
     shadowFactor = saturate(shadowFactor);
+    if (MadeFor < MADE_FOR_1_7_1)
+        return lighting * saturate(shadowFactor + (MadeFor < MADE_FOR_1_7 ? SHADOW_INTENSITY_1_5 : SHADOW_INTENSITY));
+
     return lighting * saturate(1.0f - (1.0f - shadowFactor) * (SHADOW_INTENSITY * 0.5f));
 }
 
@@ -125,6 +129,39 @@ float SampleShadow(float2 uv, int face, float depth)
     return sum / ((2.0f * SHADOW_BLUR + 1.0f) * (2.0f * SHADOW_BLUR + 1.0f));
 }
 
+// How dark a shadow is: before 2.0, the color of its light counted, and up to 1.5, only the distance to it.
+float GetShadowStrength(float3 worldPos, float3 normal)
+{
+    if (MadeFor < MADE_FOR_1_7)
+        return step(distance(worldPos, Light.Position), Light.Out);
+
+    bool ignoreColor = (MadeFor >= MADE_FOR_2_0);
+    float strength = 0.0f;
+    if (Light.Type == LT_POINT)
+        strength = Luma(DoPointLight(worldPos, normal, Light, ignoreColor));
+    else if (Light.Type == LT_SPOT)
+        strength = Luma(DoSpotLight(worldPos, normal, Light, ignoreColor));
+
+    return ignoreColor ? strength : strength * COLOR_MODULATION_SCALE;
+}
+
+// Up to 1.5, the shadow of a point light faded toward the end of its range, that of a spot light toward the edge of its cone.
+float GetShadowLight1_5(float3 worldPos, float shadowFactor)
+{
+    float fade = 0.0f;
+    if (Light.Type == LT_SPOT)
+    {
+        float4 lightClipSpace = mul(float4(worldPos, 1.0f), LightViewProjections[0]);
+        fade = saturate(pow(length(lightClipSpace.xy / lightClipSpace.w), 2.2f));
+    }
+    else
+    {
+        fade = pow(saturate(distance(worldPos, Light.Position) / Light.Out), 4.0f);
+    }
+
+    return saturate(shadowFactor + SHADOW_INTENSITY_1_5 + fade * (1.0f - SHADOW_INTENSITY_1_5));
+}
+
 float3 DoShadow(float3 worldPos, float3 normal, float3 lighting, float bias)
 {
     if (!CastShadows)
@@ -134,12 +171,7 @@ float3 DoShadow(float3 worldPos, float3 normal, float3 lighting, float bias)
         return lighting;
 
     // No shadow where the light itself doesn't reach.
-    float lightFactor = 0.0f;
-    if (Light.Type == LT_POINT)
-        lightFactor = Luma(DoPointLight(worldPos, normal, Light, true));
-    else if (Light.Type == LT_SPOT)
-        lightFactor = Luma(DoSpotLight(worldPos, normal, Light, true));
-
+    float lightFactor = GetShadowStrength(worldPos, normal);
     if (lightFactor <= 0.0f)
         return lighting;
 
@@ -148,6 +180,8 @@ float3 DoShadow(float3 worldPos, float3 normal, float3 lighting, float bias)
     float3 dir = normalize(Light.Position - worldPos);
     float ndot = dot(normal, dir);
     float facingFactor = saturate((ndot - bias) / (1.0f - bias + EPSILON));
+    if (MadeFor < MADE_FOR_1_7)
+        facingFactor = 1.0f;
 
     [unroll]
     for (int i = 0; i < 6; i++)
@@ -169,6 +203,9 @@ float3 DoShadow(float3 worldPos, float3 normal, float3 lighting, float bias)
             shadowFactor = lerp(shadowFactor, shadow, facingFactor * insideLightBounds);
         }
     }
+
+    if (MadeFor < MADE_FOR_1_7)
+        return lighting * GetShadowLight1_5(worldPos, shadowFactor);
 
     return lighting * saturate(1.0f - (1.0f - shadowFactor) * SHADOW_INTENSITY * lightFactor);
 }

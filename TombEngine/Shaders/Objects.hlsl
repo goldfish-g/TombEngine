@@ -160,13 +160,14 @@ PixelShaderOutput PS(PixelShaderInput input)
 		color = StaticLight(vertexColor, tex.xyz, input.FogBulbs.w, emissive);
 	}
 
-	// Only items set the SHADOWABLE_MASK bit packed into NumLights. Statics, effects and swarm
-	// objects never receive shadows, so skip shadow map sampling for them entirely. The branch
-	// is uniform across the draw call.
+	// Only items, and before 2.0 also statics and swarm objects, set the SHADOWABLE_MASK bit packed into
+	// NumLights (Renderer::BindInstancedStaticLights). Others never receive shadows, so skip shadow map
+	// sampling for them entirely. The branch is uniform across the draw call.
 	if ((numLights & SHADOWABLE_MASK) == SHADOWABLE_MASK)
 	{
 		color = DoShadow(input.WorldPosition, normal, color, -0.5f);
-		color = DoBlobShadows(input.WorldPosition, color);
+		if (MadeFor >= MADE_FOR_1_7_1)
+			color = DoBlobShadows(input.WorldPosition, color);
 	}
 
 	output.Color = saturate(float4(color * occlusion, tex.w));

@@ -1312,7 +1312,7 @@ namespace TEN::Renderer
 
 		_stObjects.Objects[0].AmbientLight = room.AmbientLight;
 		_stObjects.Objects[0].LightMode = (int)LightMode::Static;
-		BindInstancedStaticLights(itemPtr->LightsToDraw, 0);
+		BindInstancedStaticLights(itemPtr->LightsToDraw, 0, true);
 
 		SetAlphaTest(AlphaTestMode::GreatherThan, ALPHA_TEST_THRESHOLD);
 		SetBlendMode(BlendMode::Additive);
@@ -1463,7 +1463,7 @@ namespace TEN::Renderer
 				_stObjects.Objects[0].Color = CREATURE_GUNFLASH_COLOR;
 				_stObjects.Objects[0].AmbientLight = rRoom.AmbientLight;
 				_stObjects.Objects[0].LightMode = (int)LightMode::Static;
-				BindInstancedStaticLights(rItemPtr->LightsToDraw, 0);
+				BindInstancedStaticLights(rItemPtr->LightsToDraw, 0, true);
 
 				drawMuzzleFlash(creature.MuzzleFlash[0], *rItemPtr, rRoom);
 				drawMuzzleFlash(creature.MuzzleFlash[1], *rItemPtr, rRoom);
@@ -1909,7 +1909,7 @@ namespace TEN::Renderer
 		_stObjects.Objects[0].Color = effect->Color;
 		_stObjects.Objects[0].AmbientLight = effect->AmbientLight;
 		_stObjects.Objects[0].LightMode = (int)LightMode::Dynamic;
-		BindInstancedStaticLights(effect->LightsToDraw, 0);
+		BindInstancedStaticLights(effect->LightsToDraw, 0, true);
         UpdateConstantBuffer(&_stObjects, _cbObjects.get(), GetObjectsBufferPrefixSize(1));
 
 		const auto& mesh = *effect->Mesh;
