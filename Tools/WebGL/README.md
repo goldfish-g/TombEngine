@@ -96,9 +96,10 @@ title level). The sources are read from `TombEngine.vcxproj`.
   `ten-web/meter.js` in the super repo uses them.
 - **Levels of older versions** - the converter of the super repo brings them to 2.0. Where 2.0 would
   light one differently, the last number of the level's version, which Tomb Editor leaves at 0,
-  says so: 0x80 in it means made before 1.10.1, when a face without a direction (not a number, or
-  nothing, in the level file) got no light from lamps and the sun. The renderer marks such faces
-  in the fourth part of their normals (`Renderer::IsUnlitFace`). Any other level is drawn as on Windows.
+  says so: 0x80 in it means that the game's own shaders, from before 1.10.1, gave a face without
+  a direction (not a number, or nothing, in the level file) no light from lamps and the sun. The
+  renderer marks such faces in the fourth part of their normals (`Renderer::IsUnlitFace`). Any
+  other level is drawn as on Windows.
 - **Memory** - a browser refuses more memory where Windows would use its page file, and what asked
   for it fails in its own way. The engine notes refusals (`WebMemory.h`): a level that can't be loaded
   after one says so with `Module.onEngineError`, and `TENWebWasMemoryRefused()` tells the page

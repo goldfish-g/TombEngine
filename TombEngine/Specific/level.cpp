@@ -98,7 +98,7 @@ bool FirstLevel = true;
 int SystemNameHash = 0;
 int LastLevelHash  = 0;
 
-// Set in the revision of a converted level's version if it was made for a version before 1.10.1.
+// Set in the revision of a converted level's version if its own TombEngine, before 1.10.1, gave such faces no light.
 constexpr unsigned char LEVEL_REVISION_UNLIT_FACES = 0x80;
 
 std::filesystem::file_time_type LastLevelTimestamp;
