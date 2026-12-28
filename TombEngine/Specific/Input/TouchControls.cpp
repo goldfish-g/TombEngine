@@ -43,6 +43,7 @@ namespace TEN::Input
 		SDL_FingerID ID		  = 0;
 		Vector2		 Position = Vector2::Zero; // Normalized to the screen.
 		bool		 IsActive = false;
+		bool		 IsLost	  = false; // The screen changed size since the finger last moved, so its place is not known.
 	};
 
 	constexpr auto TOUCH_BUTTON_DEFS = std::array<TouchButtonDef, 11>
@@ -208,7 +209,7 @@ namespace TEN::Input
 			button.Active = false;
 			for (const auto& finger : Fingers)
 			{
-				if (!finger.IsActive || (IsStickActive && finger.ID == StickFingerID))
+				if (!finger.IsActive || finger.IsLost || (IsStickActive && finger.ID == StickFingerID))
 					continue;
 
 				float hitRadius = (button.Radius * HIT_GENEROSITY) + FingerRadius;
@@ -274,6 +275,7 @@ namespace TEN::Input
 		finger->ID = event.fingerID;
 		finger->Position = position;
 		finger->IsActive = true;
+		finger->IsLost = false;
 
 		auto* stick = FindStick();
 		if (stick != nullptr && !IsStickActive && IsInStick(*stick, point))
@@ -293,6 +295,7 @@ namespace TEN::Input
 			return;
 
 		finger->Position = Vector2(event.x, event.y);
+		finger->IsLost = false;
 
 		if (IsStickActive && event.fingerID == StickFingerID)
 		{
@@ -465,7 +468,17 @@ namespace TEN::Input
 	void SetTouchScreenSize(int width, int height)
 	{
 		auto lock = std::lock_guard<std::mutex>(Mutex);
-		ScreenSize = Vector2((float)width, (float)height);
+
+		auto screenSize = Vector2((float)width, (float)height);
+		if (screenSize == ScreenSize)
+			return;
+
+		// Turning or unfolding a phone moves the buttons under a resting finger, which must not
+		// press the ones it happens to end up on.
+		for (auto& finger : Fingers)
+			finger.IsLost = true;
+
+		ScreenSize = screenSize;
 	}
 
 	TouchDrawList GetTouchDrawList()
