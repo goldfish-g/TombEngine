@@ -19,13 +19,7 @@ float2 SpotAttenuation(float cosine, float2 cone, float dist, float2 range, floa
     // Old: twice what is within the inner angle and what is within the outer one, each up to the middle of the cone.
     // New: from the outer angle to the inner one.
     float2 angles = clamp(cosine - cone, old * 2.0f - 2.0f, 2.0f) / (float2(1.0f + EPSILON, lerp(cone.x, 1.0f + EPSILON, old)) - cone);
-    float2 attenuation = float2(angles.x * old * 2.0f + angles.y, (range.y - dist) / (range.y - range.x + old));
-
-    // In 1.1.0 alone, the distance took nothing.
-    if (MadeFor == MADE_FOR_1_1)
-        attenuation.y = 1.0f;
-
-    return saturate(attenuation);
+    return saturate(float2(angles.x * old * 2.0f + angles.y, (range.y - dist) / (range.y - range.x + old)));
 }
 
 float3 GammaCorrection(float3 color)
@@ -201,8 +195,13 @@ void DoPointAndSpotLight(float3 pos, float3 normal, ShaderLight light, float spe
 
 float3 DoDirectionalLight(float3 pos, float3 normal, ShaderLight light)
 {
+    float3 lightDir = -light.Direction.xyz;
+
     // In 1.0, the light of a sun went toward the zero point of the level.
-    float3 lightDir = (MadeFor < MADE_FOR_1_1) ? normalize(pos + light.Direction.xyz) : -light.Direction.xyz;
+    [branch]
+    if (MadeFor < MADE_FOR_1_1)
+        lightDir = normalize(pos + light.Direction.xyz);
+
     float d = saturate(dot(lightDir, normal));
     return light.Color.xyz * light.Intensity * d;
 }

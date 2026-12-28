@@ -379,6 +379,7 @@ namespace TEN::Renderer
 		void ApplyDOF(IRenderSurface2D* renderTarget, RenderView& view);
 		void BindTexture(TextureRegister registerType, ITextureBase* texture, SamplerStateRegister samplerType);
 		int  BindLight(RendererLight& light, ShaderLight* lights, int index, float fade = 1.0f);
+		int  BindObjectLight(RendererLight& light, ShaderLight* lights, int index, float fade = 1.0f);
 		void BindRoomLights(std::vector<RendererLight*>& lights);
 		void BindInstancedStaticLights(std::vector<RendererLight*>& lights, int instanceID, bool isEffect = false);
 		void BindMoveableLights(std::vector<RendererLight*>& lights, int roomNumber, int prevRoomNumber, float fade, bool shadow);

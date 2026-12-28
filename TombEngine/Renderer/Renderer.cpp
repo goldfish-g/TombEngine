@@ -201,6 +201,19 @@ namespace TEN::Renderer
 		return (1 << (31 - (int)light.Type));
 	}
 
+	int Renderer::BindObjectLight(RendererLight& light, ShaderLight* lights, int index, float fade)
+	{
+		constexpr auto ENDLESS_RANGE = 1000000.0f;
+
+		int lightTypeMask = BindLight(light, lights, index, fade);
+
+		// In 1.1.0 alone, the distance took nothing from what a spot light leaves on objects.
+		if (light.Type == LightType::Spot && g_Level.MadeFor == MADE_FOR_1_1)
+			lights[index].In = lights[index].Out = ENDLESS_RANGE;
+
+		return lightTypeMask;
+	}
+
 	void Renderer::BindRoomLights(std::vector<RendererLight*>& lights)
 	{
 		int lightTypeMask = 0;
@@ -216,7 +229,7 @@ namespace TEN::Renderer
 		int lightTypeMask = 0;
 
 		for (int i = 0; i < lights.size(); i++)
-			lightTypeMask = lightTypeMask | BindLight(*lights[i], _stObjects.Objects[instanceID].Lights, i);
+			lightTypeMask = lightTypeMask | BindObjectLight(*lights[i], _stObjects.Objects[instanceID].Lights, i);
 
 		// From 1.7 to 1.11.1, statics and swarm objects received shadows.
 		bool shadow = !isEffect && g_Level.MadeFor >= MADE_FOR_1_7 && g_Level.MadeFor < MADE_FOR_2_0;
@@ -251,7 +264,7 @@ namespace TEN::Renderer
 			if (fadedCoeff == 0.0f)
 				continue;
 
-			lightTypeMask = lightTypeMask | BindLight(*lights[i], _stObjects.Objects[0].Lights, numLights, fadedCoeff);
+			lightTypeMask = lightTypeMask | BindObjectLight(*lights[i], _stObjects.Objects[0].Lights, numLights, fadedCoeff);
 			numLights++;
 		}
 
