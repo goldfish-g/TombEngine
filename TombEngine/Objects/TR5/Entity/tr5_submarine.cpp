@@ -149,7 +149,7 @@ namespace TEN::Entities::Creatures::TR5
 		SoundEffect(SFX_TR5_UNDERWATER_TORPEDO, &torpedoItem->Pose, SoundEnvironment::Always);
 
 		torpedoItem->ObjectNumber = ID_TORPEDO;
-		torpedoItem->Model.Color = NEUTRAL_COLOR;
+		torpedoItem->Model.Color = GetProjectileColor();
 
 		auto pos1 = Vector3i::Zero;
 		auto pos2 = Vector3i::Zero;

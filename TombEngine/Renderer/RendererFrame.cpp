@@ -887,6 +887,13 @@ namespace TEN::Renderer
 			item->AmbientLight.y = Lerp(prev.y, next.y, item->LightFade);
 			item->AmbientLight.z = Lerp(prev.z, next.z, item->LightFade);
 		}
+
+		// Before 2.0, the tint of an item also colored the light of its room, so it counted twice there.
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+		{
+			const auto& color = nativeItem->Model.Color;
+			item->AmbientLight *= Vector4(color.x * 2, color.y * 2, color.z * 2, 1.0f);
+		}
 	}
 
 	void Renderer::CollectDecalsForRoom(short roomNumber, RenderView& renderView)

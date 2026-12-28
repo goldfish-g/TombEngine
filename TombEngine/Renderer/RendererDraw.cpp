@@ -433,6 +433,17 @@ namespace TEN::Renderer
 				absolutePoints[i] = absolutePos;
 			}
 
+			auto color = _rooms[rope.room].AmbientLight;
+
+			// Before 1.10, a rope had no tint. Before 2.0, both colors were twice as high.
+			if (g_Level.MadeFor >= MADE_FOR_1_10)
+				color *= g_Level.Items[rope.index].Model.Color;
+			if (g_Level.MadeFor < MADE_FOR_2_0)
+			{
+				float scale = (g_Level.MadeFor >= MADE_FOR_1_10) ? 4.0f : 2.0f;
+				color = Vector4(color.x * scale, color.y * scale, color.z * scale, color.w);
+			}
+
 			for (int i = 0; i < (rope.segment.size() - 1); i++)
 			{
 				const auto& pos0 = absolutePoints[i];
@@ -444,7 +455,7 @@ namespace TEN::Renderer
 
 				AddSpriteBillboardConstrained(
 					&_sprites[Objects[ID_DEFAULT_SPRITES].meshIndex + SPR_EMPTY1],
-					pos, _rooms[rope.room].AmbientLight * g_Level.Items[rope.index].Model.Color,
+					pos, color,
 					PI_DIV_2, 1.0f, Vector2(32.0f, Vector3::Distance(pos0, pos1)), BlendMode::AlphaBlend, dir, false, view);
 			}
 		}

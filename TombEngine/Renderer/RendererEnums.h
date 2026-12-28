@@ -85,6 +85,10 @@ constexpr auto MOVE_VERTEX_SHIFT = 8;
 constexpr auto SHININESS_VERTEX_SHIFT = 16;
 constexpr auto LOCKED_VERTEX_SHIFT = 24;
 constexpr auto INDEX_IN_POLY_VERTEX_SHIFT = 25;
+constexpr auto BRIGHT_COLOR_VERTEX_SHIFT = 27;
+
+// Set in an object's number of lights if it receives shadows.
+constexpr auto SHADOWABLE_MASK = 1 << 16;
 
 enum class LightType
 {

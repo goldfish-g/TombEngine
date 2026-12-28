@@ -722,6 +722,17 @@ namespace TEN::Renderer
 			return packed;
 		}
 
+		// Colors of a mesh's corners may be above 1 (up to 2), which a vertex can't hold: before 2.0, such a color is
+		// stored as half of it, with a bit of the effects that tells the shader to double it (DecodeColorScale).
+		static inline void PackMeshColor(Vertex& vertex, const Vector4& color)
+		{
+			bool isBright = (g_Level.MadeFor < MADE_FOR_2_0 && std::max({ color.x, color.y, color.z }) > 1.0f);
+
+			vertex.Color = VectorColorToRGBA(isBright ? Vector4(color.x / 2, color.y / 2, color.z / 2, color.w) : color);
+			if (isBright)
+				vertex.Effects |= (1 << BRIGHT_COLOR_VERTEX_SHIFT);
+		}
+
 		// Before 1.10.1, a face without a direction (NaN or nothing in the level file) got no light at all,
 		// only its room's. Since then it is lit as if it faced the camera.
 		static inline bool IsUnlitFace(const Vector3& normal, const Vector3& tangent, const Vector3& binormal, bool isRoom)

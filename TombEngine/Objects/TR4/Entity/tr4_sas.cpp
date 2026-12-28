@@ -658,7 +658,7 @@ namespace TEN::Entities::TR4
 
 		auto grenadeItem = &g_Level.Items[itemNumber];
 
-		grenadeItem->Model.Color = NEUTRAL_COLOR;
+		grenadeItem->Model.Color = GetProjectileColor();
 		grenadeItem->ObjectNumber = ID_GRENADE;
 		grenadeItem->RoomNumber = item.RoomNumber;
 

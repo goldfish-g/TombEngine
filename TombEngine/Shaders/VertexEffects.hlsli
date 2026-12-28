@@ -17,6 +17,12 @@ static float DecodeWeight(uint effect)
     return float((effect >> 24) & 1);
 }
 
+// A mesh's color above 1 is stored as half of it, with this bit (Renderer::PackMeshColor).
+static float DecodeColorScale(uint effect)
+{
+    return ((effect >> 27) & 1) ? 2.0f : 1.0f;
+}
+
 static int DecodeIndexInPoly(uint effect)
 {
     return int((effect >> 25) & 3);
@@ -58,12 +64,20 @@ float GetWaterEffectDepthFactor(float3 position, float3 cameraPosition, float ef
     return saturate(depth / max(effectDepth, 1.0f));
 }
 
-float3 Glow(float3 color, uint effect, float wibble)
+// Before 2.0, what is behind the surface of water swayed by its place on the screen, as much near as far.
+float2 GetWaterRefraction1_11(float4 screenPos)
+{
+    float factor = InterpolatedFrame + (screenPos.x / screenPos.w) * 320.0f;
+    return float2(sin(factor * PI / 20.0f), cos(factor * PI / 20.0f)) * (screenPos.z / 1024.0f) * 4.0f;
+}
+
+// strength: 0.5 for a color that ModulateColor doubles.
+float3 Glow(float3 color, uint effect, float wibble, float strength = 0.5f)
 {
     float glow = DecodeGlow(effect);
 
     float shouldGlow = step(0.0f, glow);
-    float intensity = glow * lerp(-0.5f, 1.0f, wibble * 0.5f + 0.5f) * 0.5f;
+    float intensity = glow * lerp(-0.5f, 1.0f, wibble * 0.5f + 0.5f) * strength;
     float3 glowEffect = float3(intensity, intensity, intensity) * shouldGlow;
 
     return color + glowEffect;

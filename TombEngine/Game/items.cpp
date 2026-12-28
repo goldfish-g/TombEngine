@@ -620,6 +620,12 @@ void InitializeItemArray(int totalItem)
 	RPickups.clear();
 }
 
+// Tint of what a weapon fires. Before 2.0, it was drawn half as bright as its mesh.
+Vector4 GetProjectileColor()
+{
+	return (g_Level.MadeFor < MADE_FOR_2_0) ? Vector4(0.25f, 0.25f, 0.25f, 1.0f) : NEUTRAL_COLOR;
+}
+
 short SpawnItem(const ItemInfo& item, GAME_OBJECT_ID objectID)
 {
 	int itemNumber = CreateItem();

@@ -69,7 +69,8 @@ PixelShaderInput VS(VertexShaderInput input, uint InstanceID : SV_InstanceID)
 
 	float wibble = Wibble(input.Effects, DecodeHash(input.AnimationFrameOffsetIndexHash));
 	float3 pos = Move(input.Position, input.Effects, wibble);
-	float3 col = Glow(input.Color.xyz, input.Effects, wibble);
+	// Meshes keep the colors they had before 2.0, and glowed twice as much then.
+	float3 col = Glow(input.Color.xyz * DecodeColorScale(input.Effects), input.Effects, wibble, MadeFor < MADE_FOR_2_0 ? 1.0f : 0.5f);
 	// Keep worldPosition as a float4 and feed the whole vector to ViewProjection.
 	// This MUST stay bit-identical to GBuffer.hlsl::VSObjects: the GBuffer pass fills the
 	// shared depth buffer, the opaque pass reuses it with a LESS_EQUAL test, so any
