@@ -98,9 +98,6 @@ bool FirstLevel = true;
 int SystemNameHash = 0;
 int LastLevelHash  = 0;
 
-// Set in the revision of a converted level's version if its own TombEngine, before 1.10.1, gave such faces no light.
-constexpr unsigned char LEVEL_REVISION_UNLIT_FACES = 0x80;
-
 std::filesystem::file_time_type LastLevelTimestamp;
 std::string LastLevelFilePath;
 
@@ -1583,7 +1580,7 @@ bool LoadLevel(const std::string& path, bool partial)
 		// Store information about last loaded level file.
 		LastLevelFilePath = path;
 		LastLevelHash = levelHash;
-		g_Level.HasUnlitFaces = (version[3] & LEVEL_REVISION_UNLIT_FACES) != 0;
+		g_Level.MadeFor = (version[3] > 0) ? version[3] : MADE_FOR_2_0;
 		LastLevelTimestamp = std::filesystem::last_write_time(fsPath);
 
 		// Only check version if this is not a dummy level, because dummy level is rarely updated.

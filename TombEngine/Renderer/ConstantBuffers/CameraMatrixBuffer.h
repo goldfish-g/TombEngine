@@ -3,6 +3,7 @@
 #include "Renderer/ConstantBuffers/ShaderLight.h"
 #include "Renderer/ConstantBuffers/ShaderFogBulb.h"
 #include "Renderer/RendererEnums.h"
+#include "Specific/level.h"
 
 namespace TEN::Renderer::ConstantBuffers
 {
@@ -50,6 +51,9 @@ namespace TEN::Renderer::ConstantBuffers
 		float Gamma;
 		//--
 		ShaderFogBulb FogBulbs[MAX_FOG_BULBS_DRAW];
+		//--
+		int MadeFor = g_Level.MadeFor;
+		int Padding0[3] = {};
 	};
 }
 

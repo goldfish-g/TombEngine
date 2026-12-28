@@ -108,6 +108,14 @@ struct MirrorData
 	bool ReflectSprites	  = false;
 };
 
+// The TombEngine a converted level was made for, which it is lit as: minor * 10 + patch of 1.x, so 101 for 1.10.1.
+// Its number is the revision of the level's version, which is 0 in levels Tomb Editor made for 2.0.
+constexpr auto MADE_FOR_1_1    = 10;
+constexpr auto MADE_FOR_1_7    = 70;
+constexpr auto MADE_FOR_1_10   = 100;
+constexpr auto MADE_FOR_1_10_1 = 101;
+constexpr auto MADE_FOR_2_0    = 200;
+
 struct LevelData
 {
 	// Object
@@ -157,7 +165,7 @@ struct LevelData
 	std::vector<SPRITE>			 Sprites = {};
 	std::vector<MirrorData>		 Mirrors = {};
 	std::string					 PropertyBlob = {};
-	bool						 HasUnlitFaces = false; // Faces without a direction get no light, as before 1.10.1.
+	int							 MadeFor = MADE_FOR_2_0;
 };
 
 extern const std::vector<GAME_OBJECT_ID> BRIDGE_OBJECT_IDS;

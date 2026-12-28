@@ -726,7 +726,7 @@ namespace TEN::Renderer
 		// only its room's. Since then it is lit as if it faced the camera.
 		static inline bool IsUnlitFace(const Vector3& normal, const Vector3& tangent, const Vector3& binormal, bool isRoom)
 		{
-			if (!g_Level.HasUnlitFaces)
+			if (g_Level.MadeFor >= MADE_FOR_1_10_1)
 				return false;
 
 			float normalLength = normal.LengthSquared();
