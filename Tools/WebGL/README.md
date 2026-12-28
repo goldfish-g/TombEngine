@@ -94,12 +94,13 @@ title level). The sources are read from `TombEngine.vcxproj`.
   fixes the latter from the start, in percent, and `Module.tenWebFirstSceneScale` is only what
   the engine begins with: a page can keep what `TENWebGetFrameStat(24)` says the game held.
   `ten-web/meter.js` in the super repo uses them.
-- **Levels of older versions** - the converter of the super repo brings them to 2.0. Where 2.0 would
-  light one differently, the last number of the level's version, which Tomb Editor leaves at 0,
-  says so: 0x80 in it means that the game's own shaders, from before 1.10.1, gave a face without
-  a direction (not a number, or nothing, in the level file) no light from lamps and the sun. The
-  renderer marks such faces in the fourth part of their normals (`Renderer::IsUnlitFace`). Any
-  other level is drawn as on Windows.
+- **Levels of older versions** - the converter of the super repo brings them to 2.0 and says in the
+  last number of the level's version, which Tomb Editor leaves at 0, which TombEngine 1.x it was
+  made for: 92 for 1.9.2, 101 for 1.10.1 (`g_Level.MadeFor`, `MadeFor` in the shaders). Light,
+  shadows, fog and water are then as that version drew them, see the uses of `MADE_FOR_`. What
+  one light does to one pixel is worked out in `BindLight` or in one formula for all versions as far
+  as possible: comparing versions there costs every level time. Any other level is drawn as on
+  Windows.
 - **Memory** - a browser refuses more memory where Windows would use its page file, and what asked
   for it fails in its own way. The engine notes refusals (`WebMemory.h`): a level that can't be loaded
   after one says so with `Module.onEngineError`, and `TENWebWasMemoryRefused()` tells the page

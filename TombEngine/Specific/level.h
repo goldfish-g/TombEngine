@@ -111,6 +111,7 @@ struct MirrorData
 // The TombEngine a converted level was made for, which it is lit as: minor * 10 + patch of 1.x, so 101 for 1.10.1.
 // Its number is the revision of the level's version, which is 0 in levels Tomb Editor made for 2.0.
 constexpr auto MADE_FOR_1_1    = 10;
+constexpr auto MADE_FOR_1_3    = 30;
 constexpr auto MADE_FOR_1_7    = 70;
 constexpr auto MADE_FOR_1_10   = 100;
 constexpr auto MADE_FOR_1_10_1 = 101;

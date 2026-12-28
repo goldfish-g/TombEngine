@@ -748,6 +748,10 @@ namespace TEN::Renderer
 			if (isRoom)
 				return (std::isnan(normalLength + tangentLength + binormalLength) || (normalLength + tangentLength + binormalLength) == 0.0f);
 
+			// Up to 1.2, objects had no use for the other two.
+			if (g_Level.MadeFor < MADE_FOR_1_3)
+				return !(normalLength > 0.0f);
+
 			return !(normalLength > 0.0f && tangentLength > 0.0f && binormalLength > 0.0f);
 		}
 
