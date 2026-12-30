@@ -2,13 +2,17 @@
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <numeric>
 
 #include <emscripten/em_asm.h>
+#include <emscripten/em_macros.h>
 #include <emscripten/threading.h>
 
+#include "Specific/Platform/Web/AacTrack.h"
 #include "Specific/Platform/Web/WebFiles.h"
 
 #define DR_MP3_IMPLEMENTATION
@@ -63,6 +67,18 @@ namespace TEN::Platform::BassWeb
     constexpr auto PUSH_QUEUE_SECONDS      = 4;
     constexpr auto MAX_PUSH_RATE           = 384000;
     constexpr auto MAX_MP3_SEEK_POINTS     = 4096;
+
+    // Long AAC music is decoded in pieces (see OpenPieces).
+    constexpr auto PIECE_MIN_SECONDS       = 60;    // Shorter tracks are decoded whole.
+    constexpr auto PIECE_PACKETS           = 441;   // About ten seconds.
+    constexpr auto PIECE_LEAD_PACKETS      = 8;     // At least so many before a piece are decoded with it,
+    constexpr auto PIECE_TAIL_PACKETS      = 4;     // and after it.
+    constexpr auto PIECE_MAX_PACKETS       = 2048;
+    constexpr auto PIECE_MAX_SILENT        = 3;     // Packets put in front for decoders that leave out the start.
+    constexpr auto PIECE_LENGTH_TOLERANCE  = 3.0;   // In frames.
+    constexpr auto PIECE_MATCH_ERROR       = 0.01;  // Of the music's energy,
+    constexpr auto PIECE_MATCH_NOISE       = 16.0;  // and in every 16-bit value, squared.
+    constexpr auto DECODER_WAITS           = -1;    // ReadDecoder(): the next frames are not decoded yet.
 
     constexpr auto MIN_PLAYBACK_RATE       = 100.0f;
     constexpr auto MAX_PLAYBACK_STEP       = 16.0;
@@ -152,6 +168,49 @@ namespace TEN::Platform::BassWeb
         Browser // Decoded by the browser, held as 16-bit frames (see DecodeInBrowser).
     };
 
+    enum class PieceState
+    {
+        Waiting,
+        Decoded,
+        Failed
+    };
+
+    // A piece of a track, filled on the browser's main thread.
+    struct AudioPiece
+    {
+        int                     Number     = 0;
+        int                     FrameCount = 0; // Decoded frames in Pcm.
+        int                     FullCount  = 0; // All the browser made of the packets.
+        std::vector<int16_t>    Pcm        = {};
+        std::atomic<PieceState> State      = PieceState::Waiting;
+    };
+
+    // What the browser's main thread is asked for. It holds the piece while its track may be gone.
+    struct PieceRequest
+    {
+        std::shared_ptr<AudioPiece> Piece   = nullptr;
+        std::vector<unsigned char>  Packets = {};
+    };
+
+    // A track that is decoded in pieces as it plays: the first piece, the one that plays and
+    // the one after it are held.
+    struct PieceDecoder
+    {
+        AacTrack             Track        = {};
+        const unsigned char* Data         = nullptr;
+        int                  Rate          = 0; // The mixer's.
+        int                  PiecePackets  = 0;
+        int                  LeadPackets   = 0;
+        int                  PieceFrames   = 0;
+        int                  LeadFrames    = 0;
+        int                  SilentPackets = 0; // Put in front of every piece.
+        int                  StartFrame    = 0; // Decoded frames in front of a piece's own that are not played.
+        int                  PieceCount    = 0;
+        int                  Current       = 0; // The piece that plays.
+
+        std::vector<std::shared_ptr<AudioPiece>> Pieces = {};
+    };
+
     // dr_wav and dr_mp3 keep pointers to their own state, so a decoder never moves once open.
     struct AudioDecoder
     {
@@ -170,6 +229,8 @@ namespace TEN::Platform::BassWeb
 
         std::vector<int16_t> Pcm      = {}; // Browser: interleaved frames,
         long long            PcmFrame = 0;  // and the next one read.
+
+        std::unique_ptr<PieceDecoder> InPieces = nullptr; // Browser: holds the frames of a long track instead.
 
         AudioDecoder() = default;
         AudioDecoder(const AudioDecoder&) = delete;
@@ -417,6 +478,7 @@ namespace TEN::Platform::BassWeb
     static int           ReleasingChannelCount = 0;
     static long long     ChannelCounter        = 0;
     static ListenerState Listener              = {};
+    static std::atomic<int> PieceStartLoss     = 0; // Frames of raw AAC this browser leaves out at the start.
 
     static SyncCall PendingSyncCalls[MAX_PENDING_SYNC_CALLS];
     static int      PendingSyncCallCount = 0;
@@ -814,6 +876,7 @@ namespace TEN::Platform::BassWeb
 
         case DecoderFormat::Browser:
             decoder.Pcm = {};
+            decoder.InPieces = nullptr;
             break;
         }
 
@@ -864,16 +927,270 @@ namespace TEN::Platform::BassWeb
         drmp3_bind_seek_table(&decoder.Mp3, pointCount, decoder.SeekPoints.data());
     }
 
+    static void DescribeBrowserDecoder(AudioDecoder& decoder)
+    {
+        decoder.Format = DecoderFormat::Browser;
+        decoder.IsOpen = true;
+        decoder.Frequency = OutputRate;
+        decoder.PcmFrame = 0;
+        decoder.CType = BASS_CTYPE_STREAM_MF;
+        decoder.OrigRes = 16;
+    }
+
+    // Music the browser decodes takes some twelve megabytes a minute once decoded, and more than
+    // twice that while the browser works: a track of forty minutes took over two gigabytes. So a
+    // long AAC track is decoded in pieces of about ten seconds as it plays. Each piece is a file
+    // of its own to the browser, raw packets with ADTS headers. A piece begins some packets
+    // early, for the decoder and the browser's resampler to be in step when its own frames start,
+    // and always where a packet starts on a whole frame at the mixer's rate. So the pieces hold
+    // the very frames the browser gives for the whole track, and join without a seam.
+
+    // Frames at the mixer's rate that so many packets give.
+    static double GetPacketFrames(const PieceDecoder& pieces, double packetCount)
+    {
+        return packetCount * AacTrack::PACKET_FRAMES * pieces.Rate / pieces.Track.Rate;
+    }
+
+    // Asks the browser's main thread for a piece, without waiting. A piece is given with the
+    // frames before it when they are to be compared.
+    static std::shared_ptr<AudioPiece> RequestPiece(const PieceDecoder& pieces, int number, bool hasLead)
+    {
+        const auto& track = pieces.Track;
+        int packetCount = (int)track.Packets.size();
+        int start = number * pieces.PiecePackets;
+        int from = std::max(start - pieces.LeadPackets, 0);
+        int startPackets = (int)((track.StartFrame + AacTrack::PACKET_FRAMES - 1) / AacTrack::PACKET_FRAMES);
+        int to = std::min(start + pieces.PiecePackets + startPackets + PIECE_TAIL_PACKETS, packetCount);
+
+        int leadFrames = (number > 0) ? pieces.LeadFrames : 0;
+        int skipped = pieces.StartFrame + (hasLead ? 0 : leadFrames);
+        int frames = pieces.PieceFrames + (hasLead ? leadFrames : 0);
+
+        auto piece = std::make_shared<AudioPiece>();
+        piece->Number = number;
+        piece->Pcm.resize((size_t)frames * track.Channels);
+
+        auto* request = new PieceRequest{ piece, track.Write(pieces.Data, from, to, pieces.SilentPackets) };
+        MAIN_THREAD_ASYNC_EM_ASM(
+        {
+            var request = $0;
+            var done = function(count, all) { _TENWebAudioPieceDecoded(request, count, all); };
+            try
+            {
+                var bytes = HEAPU8.slice($1, $1 + $2);
+                var context = new OfflineAudioContext(1, 1, $3);
+                context.decodeAudioData(bytes.buffer).then(function(buffer)
+                {
+                    var channels = $5;
+                    if (buffer.numberOfChannels != channels)
+                        return done(-1, 0);
+
+                    var skipped = $7;
+                    var frames = Math.max(Math.min(buffer.length - skipped, $6), 0);
+                    var out = HEAP16.subarray($4 >> 1, ($4 >> 1) + frames * channels);
+                    for (var c = 0; c < channels; c++)
+                    {
+                        var samples = buffer.getChannelData(c);
+                        for (var i = 0; i < frames; i++)
+                        {
+                            var s = samples[skipped + i];
+                            out[i * channels + c] = s <= -1 ? -32768 : (s >= 1 ? 32767 : Math.round(s * 32767));
+                        }
+                    }
+
+                    done(frames, buffer.length);
+                }, function() { done(-1, 0); });
+            }
+            catch (error)
+            {
+                done(-1, 0);
+            }
+        }, request, request->Packets.data(), request->Packets.size(), pieces.Rate, piece->Pcm.data(), track.Channels, frames, skipped);
+
+        return piece;
+    }
+
+    static void FinishPieceRequest(PieceRequest* request, int frameCount, int fullCount)
+    {
+        auto piece = request->Piece;
+        delete request;
+
+        piece->FrameCount = std::max(frameCount, 0);
+        piece->FullCount = fullCount;
+        piece->State = (frameCount < 0) ? PieceState::Failed : PieceState::Decoded;
+        emscripten_futex_wake((volatile void*)&piece->State, INT_MAX);
+    }
+
+    static bool WaitForPiece(AudioPiece& piece)
+    {
+        static_assert(sizeof(piece.State) == sizeof(int32_t));
+        while (piece.State == PieceState::Waiting)
+            emscripten_futex_wait((volatile void*)&piece.State, (uint32_t)PieceState::Waiting, INFINITY);
+
+        return piece.State == PieceState::Decoded;
+    }
+
+    // Keeps the first piece, the one with the frame that is read next and the one after it (which
+    // is the first again after the last, for tracks that loop), and asks for those that are missing.
+    static void HoldPieces(PieceDecoder& pieces, int number)
+    {
+        const int wanted[] = { 0, number, (number + 1) % pieces.PieceCount };
+        auto held = std::vector<std::shared_ptr<AudioPiece>>{};
+        for (int next : wanted)
+        {
+            // A piece the browser refused is asked for again.
+            auto isNext = [next](const auto& piece) { return piece->Number == next && piece->State != PieceState::Failed; };
+            if (std::any_of(held.begin(), held.end(), [next](const auto& piece) { return piece->Number == next; }))
+                continue;
+
+            auto found = std::find_if(pieces.Pieces.begin(), pieces.Pieces.end(), isNext);
+            held.push_back((found != pieces.Pieces.end()) ? *found : RequestPiece(pieces, next, false));
+        }
+
+        pieces.Pieces = std::move(held);
+        pieces.Current = number;
+    }
+
+    static int ReadPieces(AudioDecoder& decoder, float* output, int frames)
+    {
+        if (decoder.PcmFrame >= decoder.TotalFrames)
+            return 0;
+
+        auto& pieces = *decoder.InPieces;
+        int number = (int)(decoder.PcmFrame / pieces.PieceFrames);
+        if (number != pieces.Current)
+            HoldPieces(pieces, number);
+
+        const auto& piece = *((number == 0) ? pieces.Pieces[0] : pieces.Pieces[1]);
+        if (piece.State == PieceState::Waiting)
+            return DECODER_WAITS;
+
+        // A piece the browser refused twice is silent, as is what it left out at the end of the track.
+        int first = (int)(decoder.PcmFrame % pieces.PieceFrames);
+        int count = (int)std::min({ (long long)frames, (long long)(pieces.PieceFrames - first), decoder.TotalFrames - decoder.PcmFrame });
+        int decoded = std::clamp(piece.FrameCount - first, 0, count) * decoder.Channels;
+        const auto* in = piece.Pcm.data() + (size_t)first * decoder.Channels;
+        for (int i = 0; i < decoded; i++)
+            output[i] = in[i] / 32768.0f;
+
+        std::fill(output + decoded, output + count * decoder.Channels, 0.0f);
+        decoder.PcmFrame += count;
+        return count;
+    }
+
+    // Whether the end of the first piece and the frames before the second are the same music.
+    static bool ArePiecesInStep(const PieceDecoder& pieces, const AudioPiece& first, const AudioPiece& second)
+    {
+        int channels = pieces.Track.Channels;
+        int warmUp = (int)GetPacketFrames(pieces, PIECE_LEAD_PACKETS / 2);
+        if (first.FrameCount < pieces.PieceFrames || second.FrameCount < pieces.LeadFrames)
+            return false;
+
+        const auto* a = first.Pcm.data() + (size_t)(pieces.PieceFrames - pieces.LeadFrames + warmUp) * channels;
+        const auto* b = second.Pcm.data() + (size_t)warmUp * channels;
+        int count = (pieces.LeadFrames - warmUp) * channels;
+        double energy = 0.0;
+        double error = 0.0;
+        for (int i = 0; i < count; i++)
+        {
+            double difference = (double)a[i] - (double)b[i];
+            energy += (double)a[i] * a[i];
+            error += difference * difference;
+        }
+
+        return error <= energy * PIECE_MATCH_ERROR + count * PIECE_MATCH_NOISE;
+    }
+
+    // Opens a long AAC track to be decoded in pieces. False when it is no such track, or when this
+    // browser's pieces don't join: then the browser decodes it whole. Waits for the first pieces.
+    static bool OpenPieces(AudioDecoder& decoder, const unsigned char* data, size_t size)
+    {
+        auto pieces = std::make_unique<PieceDecoder>();
+        auto& track = pieces->Track;
+        if (!track.Read(data, size) || track.FrameCount < (long long)track.Rate * PIECE_MIN_SECONDS)
+            return false;
+
+        pieces->Data = data;
+        pieces->Rate = OutputRate;
+
+        // So many packets give a whole number of frames.
+        int step = track.Rate / (int)std::gcd((long long)track.Rate, (long long)AacTrack::PACKET_FRAMES * OutputRate);
+        pieces->LeadPackets = (PIECE_LEAD_PACKETS + step - 1) / step * step;
+        pieces->PiecePackets = std::max((PIECE_PACKETS + pieces->LeadPackets / 2) / pieces->LeadPackets, 1) * pieces->LeadPackets;
+        if (pieces->PiecePackets > PIECE_MAX_PACKETS || (int)track.Packets.size() < pieces->PiecePackets * 3)
+            return false;
+
+        pieces->PieceFrames = (int)GetPacketFrames(*pieces, pieces->PiecePackets);
+        pieces->LeadFrames = (int)GetPacketFrames(*pieces, pieces->LeadPackets);
+
+        // Some decoders leave out the start of raw AAC, a fixed number of frames. They get
+        // silent packets in front to leave out.
+        int startPackets = (int)((track.StartFrame + AacTrack::PACKET_FRAMES - 1) / AacTrack::PACKET_FRAMES);
+        int packetCount = std::min(pieces->PiecePackets + startPackets + PIECE_TAIL_PACKETS, (int)track.Packets.size());
+        double leftOut = 0.0;
+        int loss = PieceStartLoss;
+        auto first = std::shared_ptr<AudioPiece>{};
+        auto second = std::shared_ptr<AudioPiece>{};
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            pieces->SilentPackets = (loss + AacTrack::PACKET_FRAMES - 1) / AacTrack::PACKET_FRAMES;
+            int silentFrames = pieces->SilentPackets * AacTrack::PACKET_FRAMES - loss;
+            pieces->StartFrame = (int)lround((double)(track.StartFrame + silentFrames) * OutputRate / track.Rate);
+
+            first = RequestPiece(*pieces, 0, false);
+            second = RequestPiece(*pieces, 1, true);
+            bool isDecoded = WaitForPiece(*first);
+            if (!WaitForPiece(*second) || !isDecoded)
+                return false;
+
+            leftOut = GetPacketFrames(*pieces, packetCount + (double)silentFrames / AacTrack::PACKET_FRAMES) - first->FullCount;
+            if (fabs(leftOut) <= PIECE_LENGTH_TOLERANCE)
+                break;
+
+            // The browser gives whole frames at the mixer's rate, a packet is most likely.
+            loss += (int)lround(leftOut * track.Rate / OutputRate);
+            int packets = (loss + AacTrack::PACKET_FRAMES / 2) / AacTrack::PACKET_FRAMES;
+            if (abs(loss - packets * AacTrack::PACKET_FRAMES) <= PIECE_LENGTH_TOLERANCE)
+                loss = packets * AacTrack::PACKET_FRAMES;
+
+            if (loss < 0 || loss > PIECE_MAX_SILENT * AacTrack::PACKET_FRAMES)
+                return false;
+        }
+
+        if (fabs(leftOut) > PIECE_LENGTH_TOLERANCE || !ArePiecesInStep(*pieces, *first, *second))
+            return false;
+
+        PieceStartLoss = loss;
+        decoder.TotalFrames = (long long)((double)track.FrameCount * OutputRate / track.Rate);
+        pieces->PieceCount = (int)((decoder.TotalFrames + pieces->PieceFrames - 1) / pieces->PieceFrames);
+
+        // The frames that were compared go.
+        auto& pcm = second->Pcm;
+        pcm.erase(pcm.begin(), pcm.begin() + (size_t)pieces->LeadFrames * track.Channels);
+        second->FrameCount = std::max(second->FrameCount - pieces->LeadFrames, 0);
+        pieces->Pieces = { first, second };
+
+        decoder.Channels = track.Channels;
+        decoder.InPieces = std::move(pieces);
+        return true;
+    }
+
     // Decodes with the browser's own audio decoder (Web Audio's decodeAudioData), for the
     // formats the decoders above don't read and BASS plays on Windows through Media
     // Foundation, such as AAC in MP4: every browser decodes that. The browser's main thread
     // decodes, at the mixer's rate, while this thread waits; then this thread makes room and
     // the main thread copies the frames in, as 16-bit (half a float's memory: a long piece
     // of music is tens of megabytes). Up to two channels are kept.
-    static bool DecodeInBrowser(AudioDecoder& decoder, const unsigned char* data, size_t size)
+    static bool DecodeInBrowser(AudioDecoder& decoder, const unsigned char* data, size_t size, bool isStream)
     {
         if (emscripten_is_main_runtime_thread())
             return false;
+
+        if (isStream && OpenPieces(decoder, data, size))
+        {
+            DescribeBrowserDecoder(decoder);
+            return true;
+        }
 
         // State (1 decoded, 2 failed), channels, frames, the decoded buffer's number.
         alignas(4) volatile int32_t result[4] = {};
@@ -937,12 +1254,7 @@ namespace TEN::Platform::BassWeb
             }
         }, result[3], decoder.Pcm.data(), decoder.Channels);
 
-        decoder.Format = DecoderFormat::Browser;
-        decoder.IsOpen = true;
-        decoder.Frequency = OutputRate;
-        decoder.PcmFrame = 0;
-        decoder.CType = BASS_CTYPE_STREAM_MF;
-        decoder.OrigRes = 16;
+        DescribeBrowserDecoder(decoder);
         return true;
     }
 
@@ -983,7 +1295,7 @@ namespace TEN::Platform::BassWeb
         }
 
         if (!drmp3_init_memory(&decoder.Mp3, data, size, nullptr))
-            return DecodeInBrowser(decoder, data, size);
+            return DecodeInBrowser(decoder, data, size, isStream);
 
         // The frame count leaves out the encoder delay and padding the decoder skips.
         decoder.Format = DecoderFormat::Mp3;
@@ -999,7 +1311,8 @@ namespace TEN::Platform::BassWeb
         return true;
     }
 
-    // Reads interleaved float frames. Returns 0 at the end of the data.
+    // Reads interleaved float frames. Returns 0 at the end of the data, and DECODER_WAITS while a
+    // track that is decoded in pieces waits for the next.
     static int ReadDecoder(AudioDecoder& decoder, float* output, int frames)
     {
         switch (decoder.Format)
@@ -1015,6 +1328,9 @@ namespace TEN::Platform::BassWeb
 
         case DecoderFormat::Browser:
         {
+            if (decoder.InPieces != nullptr)
+                return ReadPieces(decoder, output, frames);
+
             int count = (int)std::clamp(decoder.TotalFrames - decoder.PcmFrame, 0LL, (long long)frames);
             const auto* in = decoder.Pcm.data() + decoder.PcmFrame * decoder.Channels;
             for (int i = 0; i < count * decoder.Channels; i++)
@@ -1049,6 +1365,12 @@ namespace TEN::Platform::BassWeb
                 return false;
 
             decoder.PcmFrame = frame;
+            if (decoder.InPieces != nullptr)
+            {
+                auto& pieces = *decoder.InPieces;
+                HoldPieces(pieces, std::min((int)(frame / pieces.PieceFrames), pieces.PieceCount - 1));
+            }
+
             return true;
         }
 
@@ -1436,6 +1758,10 @@ namespace TEN::Platform::BassWeb
             QueueSyncs(index, BASS_SYNC_END, 0);
             count = ReadDecoder(stream.Decoder, output, frames);
         }
+
+        // Meanwhile the stream is silent and stays where it is.
+        if (count == DECODER_WAITS)
+            return 0;
 
         if (count == 0)
             channel.HasEnded = true;
@@ -2161,6 +2487,11 @@ namespace TEN::Platform::BassWeb
 }
 
 using namespace TEN::Platform::BassWeb;
+
+extern "C" EMSCRIPTEN_KEEPALIVE void TENWebAudioPieceDecoded(TEN::Platform::BassWeb::PieceRequest* request, int frameCount, int fullCount)
+{
+    TEN::Platform::BassWeb::FinishPieceRequest(request, frameCount, fullCount);
+}
 
 extern "C"
 {
