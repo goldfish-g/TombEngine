@@ -2,7 +2,9 @@
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 
+#include <cstdlib>
 #include <GLES3/gl3.h>
+#include <memory>
 
 namespace TEN::Renderer::Native::WebGL2
 {
@@ -16,11 +18,36 @@ namespace TEN::Renderer::Native::WebGL2
         bool Etc2	  = false;
     };
 
+    // The bytes of a picture. Those stb_image decoded are taken over rather than copied: the
+    // pixels of one large texture fill 64 MB.
+    class TextureBytes
+    {
+    public:
+        TextureBytes() = default;
+        explicit TextureBytes(size_t size) : TextureBytes((unsigned char*)calloc(std::max(size, (size_t)1), 1), size) {}
+        TextureBytes(unsigned char* data, size_t size) : _data(data, free), _size(size)
+        {
+            if (data == nullptr)
+                throw std::bad_alloc();
+        }
+
+        unsigned char*       data()       { return _data.get(); }
+        const unsigned char* data() const { return _data.get(); }
+        size_t               size() const { return _size; }
+
+        unsigned char&       operator[](size_t index)       { return _data.get()[index]; }
+        const unsigned char& operator[](size_t index) const { return _data.get()[index]; }
+
+    private:
+        std::shared_ptr<unsigned char> _data = nullptr;
+        size_t                         _size = 0;
+    };
+
     struct TextureLevel
     {
         int Width  = 0;
         int Height = 0;
-        std::vector<unsigned char> Data = {};
+        TextureBytes Data = {};
     };
 
     // A picture decoded for upload: either the blocks of a compressed format the

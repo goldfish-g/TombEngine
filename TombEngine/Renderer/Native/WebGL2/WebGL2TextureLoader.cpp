@@ -153,7 +153,7 @@ namespace TEN::Renderer::Native::WebGL2
     }
 
     // Decodes one mip level of blocks to pixels, for browsers without the format.
-    static std::vector<unsigned char> DecodeBlocks(BlockFormat format, int width, int height, const unsigned char* data, int& pixelSize)
+    static TextureBytes DecodeBlocks(BlockFormat format, int width, int height, const unsigned char* data, int& pixelSize)
     {
         switch (format)
         {
@@ -167,7 +167,7 @@ namespace TEN::Renderer::Native::WebGL2
         int blocksY = std::max(1, (height + 3) / 4);
         int paddedWidth = blocksX * 4;
         int pitch = paddedWidth * pixelSize;
-        auto padded = std::vector<unsigned char>(pitch * blocksY * 4);
+        auto padded = TextureBytes((size_t)pitch * blocksY * 4);
         int blockSize = GetBlockSize(format);
 
         for (int by = 0; by < blocksY; by++)
@@ -194,7 +194,7 @@ namespace TEN::Renderer::Native::WebGL2
         if (paddedWidth == width && blocksY * 4 == height)
             return padded;
 
-        auto result = std::vector<unsigned char>(width * height * pixelSize);
+        auto result = TextureBytes((size_t)width * height * pixelSize);
         for (int y = 0; y < height; y++)
             memcpy(result.data() + y * width * pixelSize, padded.data() + y * pitch, width * pixelSize);
 
@@ -279,7 +279,8 @@ namespace TEN::Renderer::Native::WebGL2
 
             if (keepBlocks)
             {
-                result.Data.assign(data + offset, data + offset + levelSize);
+                result.Data = TextureBytes(levelSize);
+                memcpy(result.Data.data(), data + offset, levelSize);
             }
             else if (format.Block != BlockFormat::None)
             {
@@ -290,7 +291,7 @@ namespace TEN::Renderer::Native::WebGL2
             {
                 // WebGL has no BGRA formats, so those pixels are reordered here.
                 int pixelCount = levelWidth * levelHeight;
-                result.Data.resize(pixelCount * 4);
+                result.Data = TextureBytes((size_t)pixelCount * 4);
                 const auto* source = data + offset;
 
                 for (int i = 0; i < pixelCount; i++)
@@ -518,10 +519,8 @@ namespace TEN::Renderer::Native::WebGL2
         auto level = TextureLevel{};
         level.Width = width;
         level.Height = height;
-        level.Data.assign(pixels, pixels + width * height * wanted);
+        level.Data = TextureBytes(pixels, (size_t)width * height * wanted); // stb_image gives memory of malloc()'s.
         texture.Levels.push_back(std::move(level));
-
-        stbi_image_free(pixels);
         return texture;
     }
 
@@ -533,6 +532,9 @@ namespace TEN::Renderer::Native::WebGL2
     //
     // Small textures stay as they are: they take little memory.
     constexpr int ETC2_MIN_PIXELS = 128 * 128;
+
+    // Rows of blocks that are encoded at a time.
+    constexpr int ETC2_STRIP_ROWS = 8;
 
     // Runs work(begin, end) over [0, count) on up to 8 threads, each given at least minimum.
     static void ParallelFor(int count, int minimum, const std::function<void(int, int)>& work)
@@ -598,7 +600,7 @@ namespace TEN::Renderer::Native::WebGL2
         auto result = TextureLevel{};
         result.Width = std::max(level.Width / 2, 1);
         result.Height = std::max(level.Height / 2, 1);
-        result.Data.resize((size_t)result.Width * result.Height * channels);
+        result.Data = TextureBytes((size_t)result.Width * result.Height * channels);
 
         const auto& toLinear = GetSrgbToLinear();
         const auto& toSrgb = GetLinearToSrgb();
@@ -639,14 +641,13 @@ namespace TEN::Renderer::Native::WebGL2
         return result;
     }
 
-    // Encodes a level in rows of 4x4 blocks, shared out between threads.
+    // Encodes a level in rows of 4x4 blocks, shared out between threads, some rows at a time.
     static TextureLevel EncodeEtc2Level(const TextureLevel& level, int channels, GLenum format)
     {
         // etcpak reads whole blocks of BGRA pixels; edge blocks repeat the last pixels.
         int paddedWidth = (level.Width + 3) & ~3;
         int paddedHeight = (level.Height + 3) & ~3;
-        auto pixels = std::vector<uint32_t>((size_t)paddedWidth * paddedHeight);
-        ParallelFor(paddedHeight, 256, [&](int begin, int end)
+        auto padRows = [&](uint32_t* pixels, int begin, int end)
         {
             for (int y = begin; y < end; y++)
             {
@@ -658,10 +659,10 @@ namespace TEN::Renderer::Native::WebGL2
                     uint32_t g = (channels > 1) ? source[1] : 0;
                     uint32_t b = (channels > 2) ? source[2] : 0;
                     uint32_t a = (channels > 3) ? source[3] : 255;
-                    pixels[(size_t)y * paddedWidth + x] = b | (g << 8) | (r << 16) | (a << 24);
+                    *pixels++ = b | (g << 8) | (r << 16) | (a << 24);
                 }
             }
-        });
+        };
 
         int blocksX = paddedWidth / 4;
         int blocksY = paddedHeight / 4;
@@ -671,11 +672,10 @@ namespace TEN::Renderer::Native::WebGL2
         auto result = TextureLevel{};
         result.Width = level.Width;
         result.Height = level.Height;
-        result.Data.resize((size_t)blocksX * blocksY * blockBytes);
+        result.Data = TextureBytes((size_t)blocksX * blocksY * blockBytes);
 
-        auto encodeRows = [&](int firstRow, int rowCount)
+        auto encodeRows = [&](const uint32_t* source, int firstRow, int rowCount)
         {
-            const auto* source = pixels.data() + (size_t)firstRow * 4 * paddedWidth;
             auto* destination = (uint64_t*)(result.Data.data() + (size_t)firstRow * blocksX * blockBytes);
             auto blocks = (uint32_t)(rowCount * blocksX);
 
@@ -701,7 +701,16 @@ namespace TEN::Renderer::Native::WebGL2
         };
 
         // Small levels aren't worth a thread.
-        ParallelFor(blocksY, std::max(1, 4096 / blocksX), [&](int begin, int end) { encodeRows(begin, end - begin); });
+        ParallelFor(blocksY, std::max(1, 4096 / blocksX), [&](int begin, int end)
+        {
+            auto pixels = std::vector<uint32_t>((size_t)std::min(end - begin, ETC2_STRIP_ROWS) * 4 * paddedWidth);
+            for (int row = begin; row < end; row += ETC2_STRIP_ROWS)
+            {
+                int count = std::min(end - row, ETC2_STRIP_ROWS);
+                padRows(pixels.data(), row * 4, (row + count) * 4);
+                encodeRows(pixels.data(), row, count);
+            }
+        });
         return result;
     }
 
@@ -742,18 +751,18 @@ namespace TEN::Renderer::Native::WebGL2
         else if (channels == 4)
             format = srgb ? GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC : GL_COMPRESSED_RGBA8_ETC2_EAC;
 
+        // Each level's pixels go once the next is made of them.
         auto start = std::chrono::steady_clock::now();
-
-        if (texture.GenerateMips)
+        auto mipTime = std::chrono::steady_clock::duration{};
+        for (int i = 0; i < (int)texture.Levels.size(); i++)
         {
-            while (texture.Levels.back().Width > 1 || texture.Levels.back().Height > 1)
-                texture.Levels.push_back(Downsample(texture.Levels.back(), channels, srgb));
+            auto levelStart = std::chrono::steady_clock::now();
+            if (texture.GenerateMips && (texture.Levels[i].Width > 1 || texture.Levels[i].Height > 1))
+                texture.Levels.push_back(Downsample(texture.Levels[i], channels, srgb));
+
+            mipTime += std::chrono::steady_clock::now() - levelStart;
+            texture.Levels[i] = EncodeEtc2Level(texture.Levels[i], channels, format);
         }
-
-        auto mipmapped = std::chrono::steady_clock::now();
-
-        for (auto& level : texture.Levels)
-            level = EncodeEtc2Level(level, channels, format);
 
         texture.Compressed = true;
         texture.GenerateMips = false;
@@ -761,11 +770,10 @@ namespace TEN::Renderer::Native::WebGL2
 
         if (baseWidth * baseHeight >= 1024 * 1024)
         {
-            auto now = std::chrono::steady_clock::now();
-            auto mipTime = std::chrono::duration_cast<std::chrono::milliseconds>(mipmapped - start).count();
-            auto encodeTime = std::chrono::duration_cast<std::chrono::milliseconds>(now - mipmapped).count();
+            auto time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+            auto mipmaps = std::chrono::duration_cast<std::chrono::milliseconds>(mipTime).count();
             TENLog(fmt::format("Compressed a {}x{} texture to {} in {} ms (mipmaps {} ms).", texture.Width, texture.Height,
-                (channels < 4) ? "EAC" : (opaque ? "ETC2" : "ETC2 with alpha"), mipTime + encodeTime, mipTime), LogLevel::Info);
+                (channels < 4) ? "EAC" : (opaque ? "ETC2" : "ETC2 with alpha"), time, mipmaps), LogLevel::Info);
         }
     }
 

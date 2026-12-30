@@ -19,7 +19,7 @@ namespace TEN::Renderer::Native::WebGL2
     constexpr auto UPLOAD_TEXTURE_UNIT = 31;
 
     // Texture data recorded before it goes to the main thread without waiting for a frame.
-    constexpr size_t UPLOAD_HANDOVER_BYTES = 64 << 20;
+    constexpr size_t UPLOAD_HANDOVER_BYTES = 16 << 20;
 
     // The contents kept of a structured buffer (see WebGL2StructuredBuffer).
     constexpr size_t STRUCTURED_CONTENTS_MAX = 1024;
