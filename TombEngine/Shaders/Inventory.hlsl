@@ -100,8 +100,9 @@ PixelShaderOutput PS(PixelShaderInput input) : SV_TARGET
     float3 normal = UnpackNormalMap(NormalTexture.Sample(AnisotropicClampSampler, input.UV));
 
     // Up to 1.9.2, only the normal counted in the menus. Levels of that time have faces with corners
-    // without a tangent, which would be black otherwise.
-    normal = (MadeFor < MADE_FOR_1_10) ? normalize(input.Normal) : normalize(mul(normal, TBN));
+    // without a tangent, which would be black otherwise. Some have no normal but a tangent: that will do.
+    bool isNormalEnough = (MadeFor < MADE_FOR_1_10 && dot(input.Normal, input.Normal) > EPSILON);
+    normal = isNormalEnough ? normalize(input.Normal) : normalize(mul(normal, TBN));
     
     // Material effects
     output.Color.xyz = CalculateReflections(input.WorldPosition, output.Color.xyz, normal, specular);
