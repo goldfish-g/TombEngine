@@ -3,41 +3,39 @@ The libraries in this build of TombEngine for the browser
 TombEngine is by the Tomb Engine Team, its licence is in the file LICENSE beside
 this one. The engine contains the works below, each under its own licence.
 
-  SDL 3.4.8                        zlib (changed: Tools/WebGL/patches)
-    yuv2rgb                        BSD, 3 clauses
-    miniz 1.15                     public domain (Unlicense)
-  Lua 5.3.5                        MIT
-  sol2 3.2.3                       MIT
-  LZ4 1.10.0                       BSD, 2 clauses
-  FlatBuffers 2.0.0                Apache 2.0
-  spdlog 1.9.1                     MIT
-  {fmt} 8.0.1                      MIT
-  DirectXMath, December 2022       MIT
-  DirectXTK, December 2022         MIT (SimpleMath)
-  sal.h of .NET 8.0.1              MIT
-  stb_image, stb_image_write,
-    stb_vorbis                     MIT or public domain
-  bcdec                            MIT or public domain
-  dr_wav, dr_mp3                   public domain or MIT No Attribution
-  etcpak                           BSD, 3 clauses (changed: Tools/WebGL/Dockerfile)
-  NanoSVG                          zlib
-  Fixed.h of cpp-utilities         MIT
-  srtparser                        MIT
-  SMAA                             MIT
-  Font Awesome Free 6.7.2          CC BY 4.0 (icons of the touch controls)
-  Emscripten 6.0.13                MIT or NCSA
-  musl                             MIT
-  libc++, libc++abi, libunwind,
-    compiler-rt                    Apache 2.0 with LLVM exceptions
-  dlmalloc                         public domain
+SDL 3.4.8: zlib (changed: Tools/WebGL/patches)
+yuv2rgb, in SDL: BSD, 3 clauses
+miniz 1.15, in SDL: public domain (Unlicense)
+Lua 5.3.5: MIT
+sol2 3.2.3: MIT
+LZ4 1.10.0: BSD, 2 clauses
+FlatBuffers 2.0.0: Apache 2.0
+spdlog 1.9.1: MIT
+{fmt} 8.0.1: MIT
+DirectXMath, December 2022: MIT
+DirectXTK, December 2022: MIT (SimpleMath)
+sal.h of .NET 8.0.1: MIT
+stb_image, stb_image_write, stb_vorbis: MIT or public domain
+bcdec: MIT or public domain
+dr_wav, dr_mp3: public domain or MIT No Attribution
+etcpak: BSD, 3 clauses (changed: Tools/WebGL/Dockerfile)
+NanoSVG: zlib
+Fixed.h of cpp-utilities: MIT
+srtparser: MIT
+SMAA: MIT
+Font Awesome Free 6.7.2: CC BY 4.0 (icons of the touch controls)
+Emscripten 6.0.13: MIT or NCSA
+musl: MIT
+libc++, libc++abi, libunwind, compiler-rt: Apache 2.0 with LLVM exceptions
+dlmalloc: public domain
 
 The sources of this build: https://github.com/goldfish-g/TombEngine
 
-==============================================================================
+========================================
 SDL 3.4.8
 https://www.libsdl.org
 Changed for this build, see Tools/WebGL/patches in the sources.
-==============================================================================
+========================================
 
 Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
 
@@ -57,10 +55,10 @@ freely, subject to the following restrictions:
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 
-==============================================================================
+========================================
 yuv2rgb, in SDL
 https://github.com/descampsa/yuv2rgb
-==============================================================================
+========================================
 
 Copyright (c) 2016, Adrien Descamps
 All rights reserved.
@@ -90,10 +88,10 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-==============================================================================
+========================================
 miniz 1.15, in SDL
 Rich Geldreich
-==============================================================================
+========================================
 
 This is free and unencumbered software released into the public domain.
 
@@ -120,10 +118,10 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <http://unlicense.org/>
 
-==============================================================================
+========================================
 Lua 5.3.5
 https://www.lua.org
-==============================================================================
+========================================
 
 Copyright (C) 1994-2018 Lua.org, PUC-Rio.
 
@@ -146,10 +144,10 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-==============================================================================
+========================================
 sol2 3.2.3
 https://github.com/ThePhD/sol2
-==============================================================================
+========================================
 
 The MIT License (MIT)
 
@@ -172,10 +170,10 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-==============================================================================
+========================================
 LZ4 1.10.0
 https://github.com/lz4/lz4
-==============================================================================
+========================================
 
 LZ4 Library
 Copyright (c) 2011-2020, Yann Collet
@@ -202,11 +200,11 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-==============================================================================
+========================================
 FlatBuffers 2.0.0
 https://github.com/google/flatbuffers
 Copyright 2014 Google Inc. All rights reserved.
-==============================================================================
+========================================
 
                                  Apache License
                            Version 2.0, January 2004
@@ -410,10 +408,10 @@ Copyright 2014 Google Inc. All rights reserved.
    See the License for the specific language governing permissions and
    limitations under the License.
 
-==============================================================================
+========================================
 spdlog 1.9.1
 https://github.com/gabime/spdlog
-==============================================================================
+========================================
 
 The MIT License (MIT)
 
@@ -441,10 +439,10 @@ THE SOFTWARE.
 This software depends on the fmt lib (MIT License),
 and users must comply to its license: https://github.com/fmtlib/fmt/blob/master/LICENSE.rst
 
-==============================================================================
+========================================
 {fmt} 8.0.1, in spdlog
 https://github.com/fmtlib/fmt
-==============================================================================
+========================================
 
 Copyright (c) 2012 - present, Victor Zverovich
 
@@ -474,10 +472,10 @@ of this Software are embedded into a machine-executable object form of such
 source code, you may redistribute such embedded portions in such object form
 without including the above copyright and permission notices.
 
-==============================================================================
+========================================
 DirectXMath, December 2022
 https://github.com/microsoft/DirectXMath
-==============================================================================
+========================================
 
                                The MIT License (MIT)
 
@@ -500,10 +498,10 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTIO
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
 OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-==============================================================================
+========================================
 DirectXTK, December 2022 (SimpleMath)
 https://github.com/microsoft/DirectXTK
-==============================================================================
+========================================
 
                                The MIT License (MIT)
 
@@ -526,10 +524,10 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTIO
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
 OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-==============================================================================
+========================================
 sal.h of .NET 8.0.1
 https://github.com/dotnet/runtime
-==============================================================================
+========================================
 
 The MIT License (MIT)
 
@@ -555,10 +553,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==============================================================================
+========================================
 stb_image, stb_image_write, stb_vorbis
 https://github.com/nothings/stb
-==============================================================================
+========================================
 
 The software libraries in this repository are in the public domain. Most
 of them are also available under the MIT license -- choose whichever you prefer.
@@ -599,10 +597,10 @@ AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
 ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-==============================================================================
+========================================
 bcdec
 https://github.com/iOrange/bcdec
-==============================================================================
+========================================
 
 This software is available under 2 licenses -- choose whichever you prefer.
 
@@ -657,10 +655,10 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <https://unlicense.org>
 
-==============================================================================
+========================================
 dr_wav, dr_mp3
 https://github.com/mackron/dr_libs
-==============================================================================
+========================================
 
 This software is available as a choice of the following licenses. Choose
 whichever you prefer.
@@ -710,11 +708,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==============================================================================
+========================================
 etcpak
 https://github.com/wolfpld/etcpak
 Changed for this build, see Tools/WebGL/Dockerfile in the sources.
-==============================================================================
+========================================
 
 etcpak, an extremely fast ETC compression utility (https://github.com/wolfpld/etcpak)
 
@@ -743,10 +741,10 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-==============================================================================
+========================================
 NanoSVG
 https://github.com/memononen/nanosvg
-==============================================================================
+========================================
 
 Copyright (c) 2013-14 Mikko Mononen memon@inside.org
 
@@ -766,10 +764,10 @@ appreciated but is not required.
 misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 
-==============================================================================
+========================================
 Fixed.h of cpp-utilities
 https://github.com/eteran/cpp-utilities
-==============================================================================
+========================================
 
 The MIT License (MIT)
 
@@ -793,10 +791,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==============================================================================
+========================================
 srtparser
 https://github.com/saurabhshri/simple-yet-powerful-srt-subtitle-parser-cpp
-==============================================================================
+========================================
 
 MIT License
 
@@ -821,10 +819,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==============================================================================
+========================================
 SMAA
 http://www.iryoku.com/smaa/
-==============================================================================
+========================================
 
 Copyright (C) 2013 Jorge Jimenez (jorge@iryoku.com)
 Copyright (C) 2013 Jose I. Echevarria (joseignacioechevarria@gmail.com)
@@ -852,19 +850,19 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==============================================================================
+========================================
 Font Awesome Free 6.7.2
 https://fontawesome.com
 Icons of the touch controls. Changed: outlined, and some drawn by us.
-==============================================================================
+========================================
 
 Copyright 2024 Fonticons, Inc.
 Icons licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 
-==============================================================================
+========================================
 Emscripten 6.0.13
 https://emscripten.org  (what runs the engine in the browser)
-==============================================================================
+========================================
 
 Emscripten is available under 2 licenses, the MIT license and the
 University of Illinois/NCSA Open Source License.
@@ -968,10 +966,10 @@ The third_party/ subdirectory contains code with other licenses. None of it is
 used by default, but certain options use it (e.g., the optional closure compiler
 flag will run closure compiler from third_party/).
 
-==============================================================================
+========================================
 musl
 https://musl.libc.org  (the C library, as Emscripten 6.0.13 holds it)
-==============================================================================
+========================================
 
 musl as a whole is licensed under the following standard MIT license:
 
@@ -1167,10 +1165,10 @@ negated the permissions granted in the license. In the spirit of
 permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
 
-==============================================================================
+========================================
 libc++, libc++abi, libunwind and compiler-rt
 https://llvm.org  (the C++ library, as Emscripten 6.0.13 holds them)
-==============================================================================
+========================================
 
 ==============================================================================
 The LLVM Project is under the Apache License v2.0 with LLVM Exceptions:
@@ -1484,10 +1482,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-==============================================================================
+========================================
 dlmalloc
 https://gee.cs.oswego.edu/dl/html/malloc.html
-==============================================================================
+========================================
 
 Written by Doug Lea and released to the public domain, as explained at
 http://creativecommons.org/publicdomain/zero/1.0/
