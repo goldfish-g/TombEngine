@@ -1536,17 +1536,26 @@ bool LoadLevel(const std::string& path, bool partial)
 	auto fsPath = std::filesystem::path(path);
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
-	// The page may give levels on demand (see Specific/Platform/Web/WebFiles.h). The level
-	// loaded last is kept, as reloading it reads it again; the one before goes first.
+	// The page may give levels on demand (see Specific/Platform/Web/WebFiles.h), in parts
+	// as they are read, or else whole: then the level loaded last is kept, as reloading it
+	// reads it again; the one before goes first.
 	static auto requestedLevel = std::string();
-	if (!requestedLevel.empty() && requestedLevel != path)
-		TEN::Platform::ReleaseFile(requestedLevel);
-	requestedLevel = path;
-	TEN::Platform::RequestFile(path);
+	auto fileInParts = TEN::Platform::OpenFileInParts(path);
+	if (!requestedLevel.empty() && (requestedLevel != path || fileInParts != nullptr))
+		TEN::Platform::ReleaseFile(std::exchange(requestedLevel, {}));
+	if (fileInParts == nullptr)
+	{
+		requestedLevel = path;
+		TEN::Platform::RequestFile(path);
+	}
 	TEN::Platform::ForgetRefusedMemory();
 #endif
 
 	auto stream = std::ifstream(fsPath, std::ios::binary);
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+	if (fileInParts != nullptr)
+		stream.std::ios::rdbuf(fileInParts.get());
+#endif
 	bool loadedSuccessfully = false;
 
 	try

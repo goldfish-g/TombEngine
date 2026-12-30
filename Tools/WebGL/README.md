@@ -113,9 +113,11 @@ title level). The sources are read from `TombEngine.vcxproj`.
   A game's levels and music can take gigabytes, which the browser holds in memory,
   so a page may give them empty and the engine asks for each when it reads it
   (`Module.tenWebFetchFile`, `Module.tenWebReleaseFile`, see
-  `Specific/Platform/Web/WebFiles.h`): the level loaded last and nothing else.
-  Texture uploads go to the main thread once 64 MB of them wait, rather than at the
-  next frame, which loading a level's textures would hold back.
+  `Specific/Platform/Web/WebFiles.h`): the level loaded last and nothing else. A page
+  that can give parts of a level (`Module.tenWebGetFileSize`, `Module.tenWebReadFile`)
+  never holds one as a whole. Long WAV and Ogg tracks are read that way too, as they play.
+  Texture uploads go to the main thread once 16 MB of them wait (there may be two such
+  batches), rather than at the next frame, which loading a level's textures would hold back.
 
 ## Running
 

@@ -21,9 +21,41 @@
 #define DR_WAV_IMPLEMENTATION
 #include <dr_wav.h>
 
+// A long track that is read in parts as it plays. stb_vorbis reads those through what it knows
+// as a FILE, so its calls of the C library for files lead here.
+namespace TEN::Platform::BassWeb
+{
+    struct TrackFile;
+
+    static int    ReadTrackByte(TrackFile* file);
+    static size_t ReadTrackItems(void* output, size_t size, size_t count, TrackFile* file);
+    static int    SeekTrack(TrackFile* file, long long offset, int origin);
+    static long   GetTrackPosition(TrackFile* file);
+}
+
+#include <cassert>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+
+#define FILE                             TEN::Platform::BassWeb::TrackFile
+#define fgetc(file)                      TEN::Platform::BassWeb::ReadTrackByte(file)
+#define fread(output, size, count, file) TEN::Platform::BassWeb::ReadTrackItems(output, size, count, file)
+#define fseek(file, offset, origin)      TEN::Platform::BassWeb::SeekTrack(file, offset, origin)
+#define ftell(file)                      TEN::Platform::BassWeb::GetTrackPosition(file)
+#define fopen(name, mode)                nullptr
+#define fclose(file)                     ((void)0)
+
 #define STB_VORBIS_NO_PUSHDATA_API
-#define STB_VORBIS_NO_STDIO
 #include <stb_vorbis.c>
+
+#undef FILE
+#undef fgetc
+#undef fread
+#undef fseek
+#undef ftell
+#undef fopen
+#undef fclose
 
 // stb_vorbis leaves these short macros defined.
 #undef C
@@ -64,6 +96,13 @@ namespace TEN::Platform::BassWeb
 
     constexpr auto DECODE_CHUNK_FRAMES     = 4096;
     constexpr auto STREAM_BUFFER_FRAMES    = 2048;
+
+    // Long tracks that are read in parts. A part of 2 MB is three seconds or more of any WAV
+    // the games ship, and a minute of most Ogg tracks.
+    constexpr auto TRACK_MIN_SIZE          = 16LL << 20;
+    constexpr auto TRACK_PART_SIZE         = 2LL << 20;
+    constexpr auto TRACK_READ_AHEAD        = 256LL << 10;   // More than a decoder reads at a time.
+    constexpr auto TRACK_PROBE_SIZE        = 64LL << 10;
     constexpr auto PUSH_QUEUE_SECONDS      = 4;
     constexpr auto MAX_PUSH_RATE           = 384000;
     constexpr auto MAX_MP3_SEEK_POINTS     = 4096;
@@ -211,6 +250,20 @@ namespace TEN::Platform::BassWeb
         std::vector<std::shared_ptr<AudioPiece>> Pieces = {};
     };
 
+    // A long WAV or Ogg track, which would fill up to some hundreds of megabytes: held are the
+    // parts where its sound begins, for tracks that loop, the one it plays from and the next.
+    struct TrackFile
+    {
+        std::string Path      = {};
+        long long   Size      = 0;
+        long long   Position  = 0;
+        long long   Start     = 0; // Where the sound begins.
+        bool        HasFailed = false;
+
+        std::vector<std::shared_ptr<FilePart>> Parts = {};
+        std::shared_ptr<FilePart>              Probe = nullptr; // For headers and searches.
+    };
+
     // dr_wav and dr_mp3 keep pointers to their own state, so a decoder never moves once open.
     struct AudioDecoder
     {
@@ -231,6 +284,7 @@ namespace TEN::Platform::BassWeb
         long long            PcmFrame = 0;  // and the next one read.
 
         std::unique_ptr<PieceDecoder> InPieces = nullptr; // Browser: holds the frames of a long track instead.
+        std::unique_ptr<TrackFile>    File     = nullptr; // Wav, Vorbis: where a long track is read from instead of memory.
 
         AudioDecoder() = default;
         AudioDecoder(const AudioDecoder&) = delete;
@@ -880,6 +934,7 @@ namespace TEN::Platform::BassWeb
             break;
         }
 
+        decoder.File = nullptr;
         decoder.IsOpen = false;
     }
 
@@ -1258,6 +1313,217 @@ namespace TEN::Platform::BassWeb
         return true;
     }
 
+    static const FilePart* FindTrackPart(const TrackFile& file, long long position)
+    {
+        for (const auto& part : file.Parts)
+        {
+            if (position >= part->From && position < part->From + (long long)part->Data.size())
+                return part.get();
+        }
+
+        return nullptr;
+    }
+
+    // Keeps the parts a track needs from here on, and asks for those that are missing.
+    static void HoldTrackParts(TrackFile& file)
+    {
+        long long start = file.Start / TRACK_PART_SIZE;
+        long long current = file.Position / TRACK_PART_SIZE;
+        const long long wanted[] = { current, current + 1, start, start + 1 };
+
+        auto held = std::vector<std::shared_ptr<FilePart>>{};
+        for (long long number : wanted)
+        {
+            long long from = number * TRACK_PART_SIZE;
+            auto isPart = [from](const auto& part) { return part->From == from; };
+            if (from >= file.Size || std::any_of(held.begin(), held.end(), isPart))
+                continue;
+
+            auto found = std::find_if(file.Parts.begin(), file.Parts.end(), isPart);
+            held.push_back((found != file.Parts.end()) ? *found : RequestFilePart(file.Path, from, std::min(TRACK_PART_SIZE, file.Size - from)));
+        }
+
+        file.Parts = std::move(held);
+    }
+
+    // Whether what a decoder reads next is there. False with a track that failed: it has ended.
+    static bool IsTrackReady(TrackFile& file)
+    {
+        const auto* current = FindTrackPart(file, file.Position);
+        if (current == nullptr || current != file.Parts[0].get())
+            HoldTrackParts(file);
+
+        long long end = std::min(file.Position + TRACK_READ_AHEAD, file.Size);
+        for (long long position = file.Position; position < end; position = (position / TRACK_PART_SIZE + 1) * TRACK_PART_SIZE)
+        {
+            const auto* part = FindTrackPart(file, position);
+            file.HasFailed |= (part->State == FilePartState::Failed);
+            if (part->State != FilePartState::Read)
+                return false;
+        }
+
+        return true;
+    }
+
+    // As above, but waits, for the engine's threads.
+    static bool WaitForTrack(TrackFile& file)
+    {
+        file.Probe = nullptr;
+        while (!IsTrackReady(file) && !file.HasFailed)
+        {
+            for (const auto& part : file.Parts)
+                WaitForFilePart(*part);
+        }
+
+        return !file.HasFailed;
+    }
+
+    static size_t ReadTrack(TrackFile& file, void* output, size_t count)
+    {
+        size_t done = 0;
+        while (done < count && file.Position < file.Size && !file.HasFailed)
+        {
+            const auto* part = FindTrackPart(file, file.Position);
+            if (part == nullptr || part->State != FilePartState::Read)
+            {
+                // The mixer runs on the browser's main thread, which must not wait. It only
+                // reads what is held (see IsTrackReady()).
+                if (emscripten_is_main_runtime_thread())
+                    break;
+
+                part = file.Probe.get();
+                if (part == nullptr || file.Position < part->From || file.Position >= part->From + (long long)part->Data.size())
+                {
+                    long long from = file.Position / TRACK_PROBE_SIZE * TRACK_PROBE_SIZE;
+                    file.Probe = RequestFilePart(file.Path, from, std::min(TRACK_PROBE_SIZE, file.Size - from));
+                    file.HasFailed = !WaitForFilePart(*file.Probe);
+                    part = file.Probe.get();
+                    if (file.HasFailed)
+                        break;
+                }
+            }
+
+            size_t offset = (size_t)(file.Position - part->From);
+            size_t size = std::min(count - done, part->Data.size() - offset);
+            memcpy((unsigned char*)output + done, part->Data.data() + offset, size);
+            file.Position += size;
+            done += size;
+        }
+
+        return done;
+    }
+
+    static int ReadTrackByte(TrackFile* file)
+    {
+        unsigned char value = 0;
+        return (ReadTrack(*file, &value, 1) == 1) ? value : EOF;
+    }
+
+    static size_t ReadTrackItems(void* output, size_t size, size_t count, TrackFile* file)
+    {
+        return (size > 0) ? ReadTrack(*file, output, size * count) / size : 0;
+    }
+
+    static int SeekTrack(TrackFile* file, long long offset, int origin)
+    {
+        long long position = offset + ((origin == SEEK_CUR) ? file->Position : (origin == SEEK_END) ? file->Size : 0);
+        if (position < 0 || position > file->Size)
+            return -1;
+
+        file->Position = position;
+        return 0;
+    }
+
+    static long GetTrackPosition(TrackFile* file)
+    {
+        return (long)file->Position;
+    }
+
+    static size_t OnWavRead(void* file, void* output, size_t count)
+    {
+        return ReadTrack(*(TrackFile*)file, output, count);
+    }
+
+    static drwav_bool32 OnWavSeek(void* file, int offset, drwav_seek_origin origin)
+    {
+        int from = (origin == DRWAV_SEEK_SET) ? SEEK_SET : (origin == DRWAV_SEEK_CUR) ? SEEK_CUR : SEEK_END;
+        return SeekTrack((TrackFile*)file, offset, from) == 0;
+    }
+
+    static drwav_bool32 OnWavTell(void* file, drwav_int64* position)
+    {
+        *position = ((TrackFile*)file)->Position;
+        return DRWAV_TRUE;
+    }
+
+    static void DescribeVorbisDecoder(AudioDecoder& decoder)
+    {
+        auto info = stb_vorbis_get_info(decoder.Vorbis);
+        decoder.Format = DecoderFormat::Vorbis;
+        decoder.IsOpen = true;
+        decoder.Channels = info.channels;
+        decoder.Frequency = (int)info.sample_rate;
+        decoder.TotalFrames = (long long)stb_vorbis_stream_length_in_samples(decoder.Vorbis);
+        decoder.CType = BASS_CTYPE_STREAM_OGG;
+    }
+
+    // Opens a long WAV or Ogg track the page gives in parts. False for everything else, which
+    // is read whole: short tracks, other formats, and WAV that isn't plain frames.
+    static bool OpenTrackInParts(AudioDecoder& decoder, const std::string& path)
+    {
+        auto file = std::make_unique<TrackFile>();
+        file->Path = path;
+        file->Size = GetFileSizeInParts(path);
+        if (file->Size < TRACK_MIN_SIZE)
+            return false;
+
+        unsigned char head[4] = {};
+        if (ReadTrack(*file, head, sizeof(head)) != sizeof(head))
+            return false;
+
+        file->Position = 0;
+        if (memcmp(head, "RIFF", 4) == 0)
+        {
+            if (!drwav_init(&decoder.Wav, OnWavRead, OnWavSeek, OnWavTell, file.get(), nullptr))
+                return false;
+
+            auto format = decoder.Wav.translatedFormatTag;
+            decoder.Format = DecoderFormat::Wav;
+            decoder.IsOpen = true;
+            if (format != DR_WAVE_FORMAT_PCM && format != DR_WAVE_FORMAT_IEEE_FLOAT)
+            {
+                CloseDecoder(decoder);
+                return false;
+            }
+
+            DescribeWavDecoder(decoder);
+            file->Start = (long long)decoder.Wav.dataChunkDataPos;
+        }
+        else if (memcmp(head, "OggS", 4) == 0)
+        {
+            int error = 0;
+            decoder.Vorbis = stb_vorbis_open_file(file.get(), 0, &error, nullptr);
+            if (decoder.Vorbis == nullptr)
+                return false;
+
+            DescribeVorbisDecoder(decoder);
+            file->Start = decoder.Vorbis->first_audio_page_offset;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (!WaitForTrack(*file))
+        {
+            CloseDecoder(decoder);
+            return false;
+        }
+
+        decoder.File = std::move(file);
+        return true;
+    }
+
     // Opens WAV (any format dr_wav decodes, including ADPCM), Ogg Vorbis or MP3 data in memory,
     // else what the browser decodes. The data must stay valid while the decoder is open.
     static bool OpenDecoder(AudioDecoder& decoder, const unsigned char* data, size_t size, bool isStream)
@@ -1284,13 +1550,7 @@ namespace TEN::Platform::BassWeb
             if (decoder.Vorbis == nullptr)
                 return false;
 
-            auto info = stb_vorbis_get_info(decoder.Vorbis);
-            decoder.Format = DecoderFormat::Vorbis;
-            decoder.IsOpen = true;
-            decoder.Channels = info.channels;
-            decoder.Frequency = (int)info.sample_rate;
-            decoder.TotalFrames = (long long)stb_vorbis_stream_length_in_samples(decoder.Vorbis);
-            decoder.CType = BASS_CTYPE_STREAM_OGG;
+            DescribeVorbisDecoder(decoder);
             return true;
         }
 
@@ -1312,9 +1572,12 @@ namespace TEN::Platform::BassWeb
     }
 
     // Reads interleaved float frames. Returns 0 at the end of the data, and DECODER_WAITS while a
-    // track that is decoded in pieces waits for the next.
+    // track that is read or decoded in pieces waits for the next.
     static int ReadDecoder(AudioDecoder& decoder, float* output, int frames)
     {
+        if (decoder.File != nullptr && !IsTrackReady(*decoder.File))
+            return decoder.File->HasFailed ? 0 : DECODER_WAITS;
+
         switch (decoder.Format)
         {
         case DecoderFormat::Wav:
@@ -1346,6 +1609,15 @@ namespace TEN::Platform::BassWeb
 
     static bool SeekDecoder(AudioDecoder& decoder, long long frame)
     {
+        // The mixer itself only goes back to the start, whose parts are held.
+        if (decoder.File != nullptr && !emscripten_is_main_runtime_thread())
+        {
+            auto file = std::move(decoder.File);
+            bool isSeeked = SeekDecoder(decoder, frame) && WaitForTrack(*file);
+            decoder.File = std::move(file);
+            return isSeeked;
+        }
+
         switch (decoder.Format)
         {
         case DecoderFormat::Wav:
@@ -2910,8 +3182,9 @@ extern "C"
                 return FailHandle(BASS_ERROR_INIT);
         }
 
-        // The whole file is kept in memory and decoded as it plays. The engine passes a UTF-8 path with
-        // BASS_UNICODE (std::filesystem::path::c_str() is char on this platform).
+        // The whole file is kept in memory and decoded as it plays, unless it is long and the page gives
+        // it in parts. The engine passes a UTF-8 path with BASS_UNICODE (std::filesystem::path::c_str() is
+        // char on this platform).
         auto stream = std::make_unique<StreamData>();
         if (mem)
         {
@@ -2924,12 +3197,13 @@ extern "C"
         else
         {
             stream->FileName = (const char*)file;
-            if (!ReadFileBytes(stream->FileName.c_str(), offset, length, stream->FileData))
+            bool isInParts = (offset == 0 && length == 0 && OpenTrackInParts(stream->Decoder, stream->FileName));
+            if (!isInParts && !ReadFileBytes(stream->FileName.c_str(), offset, length, stream->FileData))
                 return FailHandle(BASS_ERROR_FILEOPEN);
         }
 
         auto& decoder = stream->Decoder;
-        if (!OpenDecoder(decoder, stream->FileData.data(), stream->FileData.size(), true))
+        if (!decoder.IsOpen && !OpenDecoder(decoder, stream->FileData.data(), stream->FileData.size(), true))
             return FailHandle(BASS_ERROR_FILEFORM);
 
         if (decoder.Channels < 1 || decoder.Channels > OUTPUT_CHANNELS || decoder.Frequency <= 0)
