@@ -221,6 +221,9 @@ Module['preRun'].push(function () {
 
   var finish = function (key) {
     type(key);
+    // The text is the game's now: where the field stays, as over a terminal, the next one begins.
+    field.value = '';
+    sent = [];
     field.blur(); // Puts the device's keyboard away.
   };
 

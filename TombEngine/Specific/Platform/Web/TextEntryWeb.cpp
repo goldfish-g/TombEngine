@@ -232,6 +232,7 @@ namespace TEN::Platform
 			{
 			case (int)TypedKey::Confirm:
 				PressedKey = ConfirmKey;
+				TakenHistory.clear();
 				break;
 
 			case (int)TypedKey::Cancel:
