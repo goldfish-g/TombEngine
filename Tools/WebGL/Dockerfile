@@ -3,6 +3,9 @@
 # The libraries below are the versions the Windows build of TombEngine uses,
 # built for the browser. Every one of them shares memory with the engine's
 # threads and uses native WebAssembly exceptions, like the engine itself.
+#
+# LIBRARIES.txt beside this file goes along with the engine and holds the notice of
+# each library. A change here, or in Libs, needs one there.
 
 FROM emscripten/emsdk:6.0.13
 

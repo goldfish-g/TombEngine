@@ -12,3 +12,5 @@ if [ ! -f "$build/build.ninja" ]; then
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 fi
 cmake --build "$build" -- -k 0
+# What goes along with every copy of the engine: its licence, and the notices of the libraries in it.
+cp "$here/../../LICENSE" "$here/LIBRARIES.txt" "$build/"

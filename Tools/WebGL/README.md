@@ -15,6 +15,8 @@ Lua, LZ4, DirectXMath and the shader tools, at the versions TombEngine uses):
 `build.sh` configures `CMakeLists.txt` and builds `TombEngine.js`, `TombEngine.wasm`
 and `TombEngine.data` (the engine's own shaders, compiled for WebGL, and the dummy
 title level). The sources are read from `TombEngine.vcxproj`.
+It puts `LICENSE` and `LIBRARIES.txt` beside them, the notices of the libraries in the
+engine, which several of their licences want to go along with every copy.
 
 ## How it maps to the Windows build
 
