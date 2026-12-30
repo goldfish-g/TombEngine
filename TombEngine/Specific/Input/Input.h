@@ -78,6 +78,7 @@ namespace TEN::Input
 	void SetInputLockState(bool locked);
 	void SetRelativeMouseMode(bool relative);
 	void DefaultConflict();
+	void NoteScriptQuery(ActionID actionID); // A script asks for the state of a key.
 	void UpdateInputActions(bool allowAsyncUpdate = false, bool applyQueue = false);
 	void ApplyActionQueue();
 	void ClearAllActions();

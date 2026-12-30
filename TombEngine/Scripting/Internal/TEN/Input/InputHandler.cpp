@@ -37,6 +37,8 @@ namespace TEN::Scripting::Input
 		if (!IsValidAction(actionID))
 			return false;
 
+		NoteScriptQuery((ActionID)actionID);
+
 #ifdef SDL_PLATFORM_EMSCRIPTEN
 		TEN::Platform::NoteAskedKey((ActionID)actionID);
 #endif

@@ -622,6 +622,92 @@ namespace TEN::Input
 		}
 	}
 
+	// Letters scripts ask for in place of the directions. Which letters they asked for lately, and when.
+	constexpr auto LETTER_DIRECTIONS = std::array
+	{
+		std::pair{ In::W, In::Forward },
+		std::pair{ In::A, In::Left },
+		std::pair{ In::S, In::Back },
+		std::pair{ In::D, In::Right }
+	};
+	constexpr auto LETTER_COUNT		  = (int)In::Z - (int)In::A + 1;
+	constexpr auto LETTER_COUNT_TYPED = LETTER_COUNT / 2; // A script that asks for more lets the player type.
+	constexpr auto LETTER_ASK_TIME	  = 1000;			  // Milliseconds.
+
+	static auto LetterAskTimes	   = std::array<Uint64, LETTER_COUNT>{};
+	static auto AreLettersAskedFor = false; // Whether W, A, S and D stand for the directions.
+
+	void NoteScriptQuery(ActionID actionID)
+	{
+		if (actionID >= In::A && actionID <= In::Z)
+			LetterAskTimes[(int)actionID - (int)In::A] = SDL_GetTicks();
+	}
+
+	static void UpdateLetterDirections()
+	{
+		auto now = SDL_GetTicks();
+		auto isAsked = [&](ActionID actionID)
+		{
+			auto time = LetterAskTimes[(int)actionID - (int)In::A];
+			return (time != 0 && (now - time) <= LETTER_ASK_TIME);
+		};
+
+		int count = 0;
+		for (int i = 0; i < LETTER_COUNT; i++)
+			count += isAsked((ActionID)((int)In::A + i)) ? 1 : 0;
+
+		// A script may stop asking for the others while one is held, so any of them keeps it going.
+		auto isDirectionAsked = [&](const auto& direction) { return isAsked(direction.first); };
+		if (count > LETTER_COUNT_TYPED || std::none_of(LETTER_DIRECTIONS.begin(), LETTER_DIRECTIONS.end(), isDirectionAsked))
+			AreLettersAskedFor = false;
+		else if (std::all_of(LETTER_DIRECTIONS.begin(), LETTER_DIRECTIONS.end(), isDirectionAsked))
+			AreLettersAskedFor = true;
+	}
+
+	// What touch controls or a gamepad say of an action.
+	static float GetTouchOrGamepadValue(ActionID actionID)
+	{
+		float value = 0.0f;
+
+		int touchKeyID = g_Bindings.GetBoundKeyID(BindingProfileID::Touch, actionID);
+		if (touchKeyID != KEY_UNASSIGNED)
+			value = KeyMap[touchKeyID];
+
+		int userKeyID = g_Bindings.GetBoundKeyID(BindingProfileID::Custom, actionID);
+		if (userKeyID >= KEY_OFFSET_GAMEPAD && userKeyID < KEY_OFFSET_TOUCH)
+			value = std::max(value, KeyMap[userKeyID]);
+
+		return value;
+	}
+
+	// What touch controls or a gamepad say of a key of the keyboard: what they say of the action this key has by
+	// default. Games ask for the arrow keys or Ctrl themselves, for menus of their own, and only a keyboard has those.
+	static float GetRawKeyStandIn(ActionID actionID)
+	{
+		int rawKeyID = g_Bindings.GetBoundKeyID(BindingProfileID::Raw, actionID);
+		if (rawKeyID == KEY_UNASSIGNED || rawKeyID >= KEYBOARD_KEY_COUNT)
+			return 0.0f;
+
+		if (AreLettersAskedFor)
+		{
+			for (const auto& [letterID, directionID] : LETTER_DIRECTIONS)
+			{
+				if (actionID == letterID)
+					return GetTouchOrGamepadValue(directionID);
+			}
+		}
+
+		float value = 0.0f;
+		for (const auto& [defaultActionID, defaultKeyID] : DEFAULT_KEYBOARD_MOUSE_BINDING_PROFILE)
+		{
+			// In menus the touch buttons mean something else than in the game, where a script may ask for the same key.
+			if (defaultKeyID == rawKeyID && defaultActionID != In::Select && defaultActionID != In::Deselect)
+				value = std::max(value, GetTouchOrGamepadValue(defaultActionID));
+		}
+
+		return value;
+	}
+
 	static float Key(ActionID actionID)
 	{
 		// Hard-wired directional inputs for menu navigation, unaffected by user bindings.
@@ -661,7 +747,7 @@ namespace TEN::Input
 			}
 		}
 
-		float value = (keyID == KEY_UNASSIGNED) ? 0.0f : KeyMap[keyID];
+		float value = (keyID == KEY_UNASSIGNED) ? GetRawKeyStandIn(actionID) : KeyMap[keyID];
 		if (keyID != KEY_UNASSIGNED && ActionMap[actionID].IsClicked())
 			UpdateLastInputDevice(actionID, keyID);
 
@@ -787,6 +873,7 @@ namespace TEN::Input
 		}
 
 		DefaultConflict();
+		UpdateLetterDirections();
 
 		// Update action map.
 		for (auto& [actionID, action] : ActionMap)

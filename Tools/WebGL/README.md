@@ -48,6 +48,10 @@ title level). The sources are read from `TombEngine.vcxproj`.
 - **Games with online play** - ask for LuaSocket, whose network part is a Windows DLL.
   `LuaSocketWeb.cpp` answers in its place as it does on a PC without a network, so such
   a game starts for one player if its scripts allow playing without their server.
+- **Keys scripts ask for** - many games read the arrow keys, Ctrl or Space themselves, for menus of
+  their own, and some move Lara by W, A, S and D. A touch button or the gamepad stands in for the
+  key its action has on the keyboard, and the stick for the four letters while a script asks for
+  them all (`GetRawKeyStandIn` in `Input.cpp`).
 - **Text entry on touchscreens** - scripts let the player type by asking for every letter
   key, which the touch controls do not have. While one does, `pre.js` shows a text field over
   the game (`#tenWebTextEntry`), which brings up the device's keyboard, and what is typed
