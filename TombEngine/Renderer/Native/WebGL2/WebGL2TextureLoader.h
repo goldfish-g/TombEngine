@@ -6,6 +6,8 @@
 #include <GLES3/gl3.h>
 #include <memory>
 
+#include "Renderer/Graphics/PictureSurface.h"
+
 namespace TEN::Renderer::Native::WebGL2
 {
     // Compressed formats the browser can sample, found when the context is made.
@@ -66,8 +68,10 @@ namespace TEN::Renderer::Native::WebGL2
     };
 
     // Decodes a DDS file the way DirectXTK's DDSTextureLoader does, or another
-    // picture the way its WICTextureLoader does on Windows, mips included.
-    DecodedTexture DecodeTextureFile(const unsigned char* data, int size, const TextureCapabilities& capabilities);
+    // picture the way its WICTextureLoader does on Windows, mips included. Looks at areas of it (left,
+    // top, right and bottom in fractions of the picture) as well.
+    DecodedTexture DecodeTextureFile(const unsigned char* data, int size, const TextureCapabilities& capabilities,
+                                     const std::vector<Vector4>& areas, std::vector<TEN::Renderer::Graphics::PictureSurface>& surfaces);
 
     // Decodes the texture of a DirectXTK sprite font, given as a DXGI format.
     DecodedTexture DecodeDxgiPixels(int dxgiFormat, int width, int height, int stride, int rows,

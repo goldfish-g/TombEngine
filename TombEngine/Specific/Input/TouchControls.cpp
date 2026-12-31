@@ -613,6 +613,45 @@ namespace TEN::Input
 		return list;
 	}
 
+	std::optional<Vector4> GetTouchTopArea()
+	{
+		auto lock = std::lock_guard<std::mutex>(Mutex);
+		if (!IsVisible)
+			return std::nullopt;
+
+		auto area = std::optional<Vector4>{};
+		for (const auto& button : Buttons)
+		{
+			if (button.Key != TK_INVENTORY && button.Key != TK_PAUSE)
+				continue;
+
+			auto box = Vector4(button.Center.x - button.Radius, button.Center.y - button.Radius, button.Center.x + button.Radius, button.Center.y + button.Radius + (button.Radius * 0.15f));
+			area = area.has_value() ? Vector4(std::min(area->x, box.x), std::min(area->y, box.y), std::max(area->z, box.z), std::max(area->w, box.w)) : box;
+		}
+
+		return area;
+	}
+
+	std::optional<Vector2> GetTouchFreeRows()
+	{
+		auto lock = std::lock_guard<std::mutex>(Mutex);
+		if (!IsVisible)
+			return std::nullopt;
+
+		ComputeLayout();
+
+		auto rows = Vector2(0.0f, ScreenSize.y);
+		for (const auto& button : Buttons)
+		{
+			if (button.Key == TK_INVENTORY || button.Key == TK_PAUSE)
+				rows.x = std::max(rows.x, button.Center.y + (button.Radius * 1.15f));
+			else
+				rows.y = std::min(rows.y, button.Center.y - button.Radius);
+		}
+
+		return rows;
+	}
+
 	void SetTouchBinding(ActionID actionID, int keyID)
 	{
 		for (const auto& group : ACTION_ID_GROUPS)

@@ -15,6 +15,7 @@
 #include "Renderer/Renderer.h"
 #include "Renderer/Structures/RendererHudBar.h"
 #include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
+#include "Scripting/Internal/TEN/View/ScriptScreen.h"
 #include "Specific/trutils.h"
 
 TEN::Renderer::RendererHudBar* g_AirBar;
@@ -357,7 +358,7 @@ namespace TEN::Renderer
 		_graphicsDevice->SetViewport(_viewport);
 		_graphicsDevice->SetScissor(_viewport);
 
-		DrawFullScreenQuad(texture, Vector3(fade), true);
+		DrawFullScreenPicture(texture, Vector3(fade));
 	}
 
 	void Renderer::DrawDisplaySprites(RenderView& renderView, bool negativePriority)
@@ -499,6 +500,35 @@ namespace TEN::Renderer
         EndPrimitiveBatch();
 	}
 
+	// Draws a picture or a film that has the screen to itself. A phone or a tablet shows it whole, all others
+	// fill the screen with it.
+	void Renderer::DrawFullScreenPicture(ITextureBase* texture, const Vector3& color, float customAspect)
+	{
+		if (!TEN::Scripting::ScriptScreen::TestFrameNeed())
+		{
+			DrawFullScreenQuad(texture, color, true, customAspect);
+			return;
+		}
+
+		float aspect = (customAspect == 0.0f) ? ((float)texture->GetWidth() / (float)texture->GetHeight()) : customAspect;
+		auto viewport = _viewport;
+		if (_viewport.Width > (_viewport.Height * aspect))
+		{
+			viewport.Width = (int)round(_viewport.Height * aspect);
+		}
+		else
+		{
+			viewport.Height = (int)round(_viewport.Width / aspect);
+		}
+
+		viewport.X += (_viewport.Width - viewport.Width) / 2;
+		viewport.Y += (_viewport.Height - viewport.Height) / 2;
+
+		_graphicsDevice->SetViewport(viewport);
+		DrawFullScreenQuad(texture, color, false);
+		_graphicsDevice->SetViewport(_viewport);
+	}
+
 	void Renderer::DrawFullScreenSprite(RendererSprite* sprite, DirectX::SimpleMath::Vector3 color, bool fit)
 	{
 		Vector2 uvStart = { 0.0f, 0.0f };
@@ -596,9 +626,6 @@ namespace TEN::Renderer
 		auto screenRes = GetScreenResolution().ToVector2();
 		float screenAspect = screenRes.x / screenRes.y;
 
-		// Calculate aspect ratio correction base.
-		float aspectCorrectionBase = screenAspect / DISPLAY_SPACE_ASPECT;
-
 		for (const auto& displaySprite : DisplaySprites)
 		{
 			// If sprite is a video texture, bypass it if texture is inactive.
@@ -615,10 +642,7 @@ namespace TEN::Renderer
 			float spriteAspect = (float)sprite.Width / (float)sprite.Height;
 
 			// Calculate layout using helper function.
-			auto layout = CalculateDisplaySpriteLayout(
-				spriteAspect, displaySprite.Scale, displaySprite.Orientation,
-				displaySprite.AlignMode, displaySprite.ScaleMode,
-				screenAspect, aspectCorrectionBase);
+			auto layout = TEN::Scripting::ScriptScreen::GetSpriteLayout(displaySprite, spriteAspect, screenAspect);
 
 			AddDisplaySprite(
 				sprite,
@@ -630,6 +654,17 @@ namespace TEN::Renderer
 				displaySprite.BlendMode,
 				layout.AspectCorrection,
 				renderView);
+		}
+
+		// Black beside a picture that hides the game.
+		auto sideColor = Vector4(0.0f, 0.0f, 0.0f, TEN::Scripting::ScriptScreen::GetFrameAlpha());
+		for (const auto& side : TEN::Scripting::ScriptScreen::GetFrameSides())
+		{
+			auto start = Vector2(side.x, side.y);
+			auto end = Vector2(side.z, side.w);
+			AddDisplaySprite(
+				_whiteSprite, (start + end) / 2.0f, 0, end - start, sideColor,
+				TEN::Scripting::ScriptScreen::GetFramePriority(), BlendMode::AlphaBlend, Vector2::One, renderView);
 		}
 
 		std::sort(

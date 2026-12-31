@@ -1029,6 +1029,7 @@ namespace TEN::Renderer
 
 		// Up to 1.10, an item was never faded, its cut-out faces had hard edges, and its height was in pixels of the
 		// screen: here those of a screen of 1080 lines, as a PC has, so that it hangs as high on any other.
+		// And a see-through part hid nothing that lies behind it (SetBlendMode turns the depth writing off for it).
 		bool isOld = (g_Level.MadeFor < MADE_FOR_1_11);
 		float offsetFactor = isOld ? (screenRes.y / OLD_SCREEN_HEIGHT) : factor.y;
 		if (isOld)
@@ -1119,7 +1120,8 @@ namespace TEN::Renderer
 
 					SetBlendMode(GetBlendModeFromAlpha((!isOld && bucket.BlendMode == BlendMode::AlphaTest) ? BlendMode::AlphaBlend : bucket.BlendMode, color.w));
 					SetCullMode(CullMode::CounterClockwise);
-					SetDepthState(DepthState::Write);
+					if (!isOld)
+						SetDepthState(DepthState::Write);
 
 					BindBucketTextures(bucket, TextureSource::Moveables, animated);
 					BindMaterial(bucket.MaterialIndex, false);
@@ -1174,7 +1176,8 @@ namespace TEN::Renderer
 
 					SetBlendMode(GetBlendModeFromAlpha((!isOld && bucket.BlendMode == BlendMode::AlphaTest) ? BlendMode::AlphaBlend : bucket.BlendMode, color.w));
 					SetCullMode(CullMode::CounterClockwise);
-					SetDepthState(DepthState::Write);
+					if (!isOld)
+						SetDepthState(DepthState::Write);
 
 					BindBucketTextures(bucket, TextureSource::Moveables, animated);
 					BindMaterial(bucket.MaterialIndex, false);
@@ -1385,6 +1388,7 @@ namespace TEN::Renderer
 				currentFade = std::clamp(currentFade -= FADE_FACTOR, 0.0f, 1.0f);
 			}
 
+			_graphicsDevice->ClearRenderTarget2D(_backBuffer->GetRenderTarget(), Colors::Black);
 			DrawFullScreenImage(texture.get(), Smoothstep(currentFade), _backBuffer->GetRenderTarget(), _backBuffer->GetDepthTarget());
 			Synchronize();
 
@@ -1459,6 +1463,48 @@ namespace TEN::Renderer
 		DrawAllStrings();
 	}
 
+	// Before 2.0 the title logo was larger on a 16:9 screen and lay lower. Before 1.11 it was drawn into a box,
+	// whatever the size of the picture. On a screen of another shape it is as on a 16:9 one with room in it.
+	static RendererRectangle GetTitleLogoRectangle(const Vector2& screenSize, const Vector2& logoSize)
+	{
+		constexpr auto OLD_ASPECT	= 16.0f / 9.0f;
+		constexpr auto OLD_BOX_SIZE = Vector2(300.0f, 150.0f);
+		constexpr auto OLD_BOX_TOP	= 50.0f;
+
+		const auto& settings = g_GameFlow->GetSettings()->UI;
+
+		// Uniform scale to preserve logo aspect ratio regardless of window aspect.
+		auto factor = screenSize / DISPLAY_SPACE_RES;
+		float scale = std::min(factor.x, factor.y);
+		auto size = logoSize * settings.TitleLogoScale;
+
+		// Position the logo as a percentage of the actual window so it stays anchored
+		// (e.g. centered horizontally at 50%) across any aspect ratio.
+		auto center = Vector2(settings.TitleLogoPosition.x, settings.TitleLogoPosition.y) / 100.0f;
+
+		if (g_Level.MadeFor < MADE_FOR_1_11)
+		{
+			size = OLD_BOX_SIZE;
+			center = Vector2(0.5f, (OLD_BOX_TOP + (OLD_BOX_SIZE.y / 2)) / DISPLAY_SPACE_RES.y);
+		}
+
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+		{
+			scale = std::min(factor.x, (screenSize.y * OLD_ASPECT) / DISPLAY_SPACE_RES.x);
+			center.y *= OLD_ASPECT / DISPLAY_SPACE_ASPECT;
+		}
+
+		size *= scale;
+		center *= screenSize;
+
+		auto rect = RendererRectangle();
+		rect.Left	= center.x - (size.x * 0.5f);
+		rect.Right	= center.x + (size.x * 0.5f);
+		rect.Top	= center.y - (size.y * 0.5f);
+		rect.Bottom = center.y + (size.y * 0.5f);
+		return rect;
+	}
+
 	void Renderer::RenderInventoryScene(IRenderSurface2D* renderTarget, ITextureBase* background, float backgroundFade)
 	{
 		_graphicsDevice->BindSamplers(g_GameFlow->IsPointFilterEnabled());
@@ -1502,29 +1548,11 @@ namespace TEN::Renderer
 
 			if (drawLogo && _logo != nullptr)
 			{
-				int screenW = _graphicsDevice->GetScreenWidth();
-				int screenH = _graphicsDevice->GetScreenHeight();
-				float factorX = (float)screenW / DISPLAY_SPACE_RES.x;
-				float factorY = (float)screenH / DISPLAY_SPACE_RES.y;
+				const auto& settings = g_GameFlow->GetSettings()->UI;
 
-				// Uniform scale to preserve logo aspect ratio regardless of window aspect.
-				float sizeScale = std::min(factorX, factorY);
-
-				auto& settings = g_GameFlow->GetSettings()->UI;
-
-				float logoWidthScaled  = _logo->GetWidth()  * settings.TitleLogoScale * sizeScale;
-				float logoHeightScaled = _logo->GetHeight() * settings.TitleLogoScale * sizeScale;
-
-				// Position the logo as a percentage of the actual window so it stays anchored
-				// (e.g. centered horizontally at 50%) across any aspect ratio.
-				float centerX = (settings.TitleLogoPosition.x / 100.0f) * screenW;
-				float centerY = (settings.TitleLogoPosition.y / 100.0f) * screenH;
-
-				RendererRectangle rect;
-				rect.Left   = centerX - logoWidthScaled  * 0.5f;
-				rect.Right  = centerX + logoWidthScaled  * 0.5f;
-				rect.Top    = centerY - logoHeightScaled * 0.5f;
-				rect.Bottom = centerY + logoHeightScaled * 0.5f;
+				auto rect = GetTitleLogoRectangle(
+					Vector2(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight()),
+					Vector2(_logo->GetWidth(), _logo->GetHeight()));
 
 				// HACK: Color range slippage. Remove in fix color range PR.
 				auto color = Vector4(settings.TitleLogoColor.GetR() / (float)UCHAR_MAX,
@@ -1661,7 +1689,7 @@ namespace TEN::Renderer
 			// Draw fullscreen background. If unavailable, draw last dumped game scene.
 			if (_loadingScreenTexture)
 			{
-				DrawFullScreenQuad(_loadingScreenTexture.get(), Vector3(ScreenFadeCurrent, ScreenFadeCurrent, ScreenFadeCurrent));
+				DrawFullScreenPicture(_loadingScreenTexture.get(), Vector3(ScreenFadeCurrent, ScreenFadeCurrent, ScreenFadeCurrent));
 			}
 			else if (_dumpScreenRenderTarget)
 			{

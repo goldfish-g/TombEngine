@@ -12,6 +12,7 @@
 #include "Scripting/Internal/TEN/Types/Vec2/Vec2.h"
 #include "Scripting/Internal/TEN/Types/Vec3/Vec3.h"
 #include "Specific/configuration.h"
+#include "Specific/level.h"
 
 using namespace TEN::Effects::DisplaySprite;
 using namespace TEN::Animation;
@@ -138,7 +139,14 @@ namespace TEN::Scripting::DisplayItem
 	{
 		auto convertedFOV = ValueOr<float>(fov, 25.0f);
 		auto convertedBool = ValueOr<bool>(disableInterpolation, false);
-		auto clampedFov = DEG_TO_RAD(std::clamp(abs(convertedFOV), 10.0f, 170.0f));
+		float clampedDegrees = std::clamp(abs(convertedFOV), 10.0f, 170.0f);
+		float clampedFov = DEG_TO_RAD(clampedDegrees);
+
+		// Before 2.0 the engine's own angle units were taken for radians, and the camera stood on its head.
+		// What the author saw at 80 degrees was a view of 24.
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+			clampedFov = -atan(tan(ANGLE(clampedDegrees) / 2.0f)) * 2.0f;
+
 		g_DrawItems.SetFOV(clampedFov, convertedBool);
 	}
 

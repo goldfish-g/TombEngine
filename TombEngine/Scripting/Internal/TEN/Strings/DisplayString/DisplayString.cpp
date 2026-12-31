@@ -7,6 +7,7 @@
 #include "Scripting/Internal/TEN/Strings/DisplayString/DisplayString.h"
 #include "Scripting/Internal/TEN/Types/Color/Color.h"
 #include "Scripting/Internal/TEN/Types/Vec2/Vec2.h"
+#include "Scripting/Internal/TEN/View/ScriptScreen.h"
 
 using namespace TEN::Scripting::Types;
 
@@ -30,12 +31,29 @@ UserDisplayString::UserDisplayString(const std::string& key, const Vec2& pos, co
 	_key(key),
 	_position(pos),
 	_area(area),
+	_screenSize(TEN::Scripting::ScriptScreen::GetSize()),
 	_scale(scale),
 	_color(color),
 	_flags(flags),
 	_isTranslated(isTranslated),
 	_owner(owner)
 {
+}
+
+// Moves the position and the area to where they belong on the screen as it is now.
+void UserDisplayString::UpdateScreenSize()
+{
+	auto screenSize = TEN::Scripting::ScriptScreen::GetSize();
+	if (_screenSize.x <= 0.0f || _screenSize.y <= 0.0f || (_screenSize.x == screenSize.x && _screenSize.y == screenSize.y))
+	{
+		_screenSize = Vec2(screenSize);
+		return;
+	}
+
+	auto ratio = Vector2(screenSize.x / _screenSize.x, screenSize.y / _screenSize.y);
+	_position = Vec2(_position.x * ratio.x, _position.y * ratio.y);
+	_area = Vec2(_area.x * ratio.x, _area.y * ratio.y);
+	_screenSize = Vec2(screenSize);
 }
 
 DisplayString::DisplayString()
@@ -220,6 +238,7 @@ DisplayStringID DisplayString::GetID() const
 void DisplayString::SetArea(Vec2 area)
 {
 	UserDisplayString& displayString = GetItemCallbackRoutine(_id).value();
+	displayString.UpdateScreenSize();
 	displayString._area = area;
 }
 
@@ -249,7 +268,10 @@ void DisplayString::SetPosition(const sol::variadic_args& args)
 	{
 		// Handle case when single argument provided.
 		if (args[0].is<Vec2>()) 
+		{
+			displayString.get().UpdateScreenSize();
 			displayString.get()._position = args[0].as<Vec2>();
+		}
 	}
 	else if (args.size() == 2)
 	{
@@ -258,6 +280,7 @@ void DisplayString::SetPosition(const sol::variadic_args& args)
 		{
 			int x = args[0].as<int>();
 			int y = args[1].as<int>();
+			displayString.get().UpdateScreenSize();
 			displayString.get()._position = Vec2((int)x, (int)y);
 		}
 	}

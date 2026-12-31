@@ -36,6 +36,110 @@ namespace TEN::Renderer
 		AddString(string, pos, pos, area, color, scale, flags);
 	}
 
+	// Lines of a string, wrapped to a width in pixels if there is one.
+	std::vector<std::string> Renderer::GetStringLines(const std::string& string, float width, float stringScale) const
+	{
+		if (width <= 0.0f)
+			return SplitString(string);
+
+		float spaceWidth = Vector3(_gameFont->MeasureString(" ")).x * stringScale;
+		auto stringLines = std::vector<std::string>{};
+
+		// Split the string into native lines first.
+		for (const auto& inputLine : SplitString(string))
+		{
+			if (inputLine.empty())
+			{
+				// Preserve empty lines.
+				stringLines.push_back("");
+				continue;
+			}
+
+			std::string currentLine;
+			float currentLineWidth = 0.0f;
+
+			for (const auto& word : SplitWords(inputLine))
+			{
+				float wordWidth = Vector3(_gameFont->MeasureString(word)).x * stringScale;
+
+				if (!currentLine.empty() && (currentLineWidth + wordWidth + spaceWidth > width))
+				{
+					stringLines.push_back(currentLine);
+					currentLine.clear();
+					currentLineWidth = 0.0f;
+				}
+
+				if (!currentLine.empty())
+				{
+					currentLine += " ";
+					currentLineWidth += spaceWidth;
+				}
+
+				currentLine += word;
+				currentLineWidth += wordWidth;
+			}
+
+			if (!currentLine.empty())
+				stringLines.push_back(currentLine);
+		}
+
+		return stringLines;
+	}
+
+	// Where the lines of a string come to lie, in pixels, as AddString places them.
+	std::vector<Vector4> Renderer::GetStringLineRects(const std::string& string, const Vector2& pos, const Vector2& area, float scale, int flags) const
+	{
+		auto rects = std::vector<Vector4>{};
+		if (string.empty())
+			return rects;
+
+		try
+		{
+			auto factor = GetScreenResolution().ToVector2() / DISPLAY_SPACE_RES;
+			float fontSpacing = _gameFont->GetLineSpacing();
+			float stringScale = ((factor.x * DISPLAY_SPACE_RES.x > factor.y * DISPLAY_SPACE_RES.y) ? factor.y : factor.x) * (REFERENCE_FONT_SIZE / fontSpacing) * scale;
+			float maxHeight = area.y * factor.y;
+
+			float height = 0.0f;
+			for (const auto& line : GetStringLines(string, area.x * factor.x, stringScale))
+			{
+				auto size = line.empty() ? Vector2(0.0f, fontSpacing * stringScale) : Vector2(_gameFont->MeasureString(line)) * stringScale;
+				if (maxHeight > 0.0f && (height + size.y) > maxHeight)
+					break;
+
+				float left = pos.x * factor.x;
+				if (flags & (int)PrintStringFlags::Center)
+					left -= size.x / 2.0f;
+				else if (flags & (int)PrintStringFlags::Right)
+					left -= size.x;
+				else if (!line.empty())
+					left += _gameFont->FindGlyph(line.at(0)).XAdvance * stringScale;
+
+				rects.push_back(Vector4(left, height, left + size.x, height + size.y));
+				height += size.y;
+			}
+
+			float top = pos.y * factor.y;
+			if (flags & (int)PrintStringFlags::VerticalBottom)
+				top -= height;
+			else if (flags & (int)PrintStringFlags::VerticalCenter)
+				top -= height / 2.0f;
+
+			for (auto& rect : rects)
+			{
+				rect.y += top;
+				rect.w += top;
+			}
+		}
+		catch (std::exception& ex)
+		{
+			// AddString reports it.
+			rects.clear();
+		}
+
+		return rects;
+	}
+
 	void Renderer::AddString(const std::string& string, const Vector2& pos, const Vector2& prevPos, const Vector2& area, const Color& color, float scale, int flags)
 	{
 		if (_isLocked)
@@ -52,57 +156,8 @@ namespace TEN::Renderer
 			float fontSpacing = _gameFont->GetLineSpacing();
 			float fontScale = REFERENCE_FONT_SIZE / fontSpacing;
 			float stringScale = (uiScale * fontScale) * scale;
-			float spaceWidth = Vector3(_gameFont->MeasureString(" ")).x * stringScale;
 
-			std::vector<std::string> stringLines;
-
-			if (area.x > 0)
-			{
-				// Split the string into native lines first.
-				auto inputLines = SplitString(string);
-
-				for (const auto& inputLine : inputLines)
-				{
-					if (inputLine.empty())
-					{
-						// Preserve empty lines.
-						stringLines.push_back("");
-						continue;
-					}
-
-					auto words = SplitWords(inputLine);
-					std::string currentLine;
-					float currentLineWidth = 0.0f;
-
-					for (const auto& word : words)
-					{
-						float wordWidth = Vector3(_gameFont->MeasureString(word)).x * stringScale;
-
-						if (!currentLine.empty() && (currentLineWidth + wordWidth + spaceWidth > area.x * factor.x))
-						{
-							stringLines.push_back(currentLine);
-							currentLine.clear();
-							currentLineWidth = 0.0f;
-						}
-
-						if (!currentLine.empty())
-						{
-							currentLine += " ";
-							currentLineWidth += spaceWidth;
-						}
-
-						currentLine += word;
-						currentLineWidth += wordWidth;
-					}
-
-					if (!currentLine.empty())
-						stringLines.push_back(currentLine);
-				}
-			}
-			else
-			{
-				stringLines = SplitString(string);
-			}
+			auto stringLines = GetStringLines(string, area.x * factor.x, stringScale);
 
 			// Calculate total height for vertical centering.
 			float totalHeight = 0.0f;

@@ -2841,7 +2841,7 @@ namespace TEN::Renderer
 		_graphicsDevice->SetScissor(_viewport);
 
 		// Draw full screen background.
-		DrawFullScreenQuad(texture, Vector3::One, true, aspect);
+		DrawFullScreenPicture(texture, Vector3::One, aspect);
 
 		ClearScene();
 

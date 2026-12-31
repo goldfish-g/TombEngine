@@ -4,6 +4,7 @@
 #include <SimpleMath.h>
 #include "Renderer/Graphics/IIndexBuffer.h"
 #include "Renderer/Graphics/IVertexBuffer.h"
+#include "Renderer/Graphics/PictureSurface.h"
 #include "Renderer/Graphics/IRenderTarget2D.h"
 #include "Renderer/Graphics/IRenderTargetCube.h"
 #include "Renderer/Graphics/ITexture2D.h"
@@ -51,6 +52,14 @@ namespace TEN::Renderer::Graphics
 		virtual std::unique_ptr<ITexture2D> CreateTexture2D(int width, int height, SurfaceFormat format, void* data, bool isDynamic = false) = 0;
 		virtual std::unique_ptr<ITexture2D> CreateTexture2DFromFile(const std::string fileName) = 0;
 		virtual std::unique_ptr<ITexture2D> CreateTexture2DFromFileInMemory(int dataSize, unsigned char* data) = 0;
+
+		// Looks at areas of the picture as well. Areas: left, top, right and bottom in fractions of it.
+		virtual std::unique_ptr<ITexture2D> CreateTexture2DFromFileInMemory(int dataSize, unsigned char* data, const std::vector<Vector4>& areas, std::vector<PictureSurface>& surfaces)
+		{
+			surfaces.assign(areas.size(), PictureSurface{});
+			return CreateTexture2DFromFileInMemory(dataSize, data);
+		}
+
 		virtual void UpdateTexture2D(ITexture2D* texture, std::vector<char> data) = 0;
 
 		virtual std::unique_ptr<ITexture3D> CreateTexture3D(int width, int height, int depth, SurfaceFormat format, const void* data) = 0;

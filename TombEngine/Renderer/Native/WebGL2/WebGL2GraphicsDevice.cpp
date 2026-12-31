@@ -683,8 +683,14 @@ namespace TEN::Renderer::Native::WebGL2
 
     std::unique_ptr<ITexture2D> WebGL2GraphicsDevice::CreateTexture2DFromFileInMemory(int dataSize, unsigned char* data)
     {
+        auto surfaces = std::vector<PictureSurface>{};
+        return CreateTexture2DFromFileInMemory(dataSize, data, {}, surfaces);
+    }
+
+    std::unique_ptr<ITexture2D> WebGL2GraphicsDevice::CreateTexture2DFromFileInMemory(int dataSize, unsigned char* data, const std::vector<Vector4>& areas, std::vector<PictureSurface>& surfaces)
+    {
         // Decoded on the calling thread (often the level loading one), uploaded on the main one.
-        auto decoded = DecodeTextureFile(data, dataSize, _textureCapabilities);
+        auto decoded = DecodeTextureFile(data, dataSize, _textureCapabilities, areas, surfaces);
         if (!decoded.Valid)
             throw std::runtime_error("Texture data of " + std::to_string(dataSize) + " bytes could not be decoded.");
 

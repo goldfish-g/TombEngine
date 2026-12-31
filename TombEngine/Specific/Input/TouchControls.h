@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <SDL3/SDL_events.h>
 
 #include "Specific/Input/Bindings.h"
@@ -83,6 +85,12 @@ namespace TEN::Input
 	// Size of the screen the overlay is laid out on, in pixels.
 	void SetTouchScreenSize(int width, int height);
 	TouchDrawList GetTouchDrawList();
+
+	// Of the buttons at the top, if the controls are shown: left, top, right and bottom in pixels.
+	std::optional<Vector4> GetTouchTopArea();
+
+	// Where the buttons at the top end and those at the bottom begin, if the controls are shown, in pixels.
+	std::optional<Vector2> GetTouchFreeRows();
 
 	// Binds a touch key to an action. A touch button does one action of each action group,
 	// so another action of the group it did loses it.

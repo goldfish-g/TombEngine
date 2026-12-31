@@ -57,6 +57,7 @@
 #include "Objects/TR5/Trap/LaserBarrier.h"
 #include "Objects/TR5/Trap/LaserBeam.h"
 #include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
+#include "Scripting/Internal/TEN/View/ScriptScreen.h"
 #include "Scripting/Include/Objects/ScriptInterfaceObjectsHandler.h"
 #include "Scripting/Include/ScriptInterfaceGame.h"
 #include "Scripting/Include/Strings/ScriptInterfaceStringsHandler.h"
@@ -171,6 +172,7 @@ GameStatus GamePhase(bool insideMenu)
 
 	g_DrawItems.Prepare();
 	g_GameStringsHandler->ProcessDisplayStrings(DELTA_TIME);
+	TEN::Scripting::ScriptScreen::DrawTexts();
 
 	// Controls are polled before OnLoop to allow input data to be overwritten by script API methods.
 	HandleControls(isTitle);
@@ -281,6 +283,8 @@ GameStatus GamePhase(bool insideMenu)
 
 	UpdateCamera();
 
+	TEN::Scripting::ScriptScreen::UpdateFrame();
+
 	// Clear savegame loaded flag.
 	JustLoaded = false;
 
@@ -322,6 +326,7 @@ GameStatus FreezePhase()
 
 	g_DrawItems.Prepare();
 	g_GameStringsHandler->ProcessDisplayStrings(DELTA_TIME);
+	TEN::Scripting::ScriptScreen::DrawTexts();
 
 	// Track previous player animation to queue hair update if needed.
 	int lastAnimNumber = LaraItem->Animation.AnimNumber;
@@ -361,6 +366,8 @@ GameStatus FreezePhase()
 
 	// Update last freeze mode again, as it may have been changed in a script.
 	g_GameFlow->LastFreezeMode = g_GameFlow->CurrentFreezeMode;
+
+	TEN::Scripting::ScriptScreen::UpdateFrame();
 
 	return GameStatus::Normal;
 }
@@ -624,13 +631,7 @@ void InitializeScripting(int levelIndex, bool loadGame)
 		g_GameScript->InitCallbacks();
 		g_GameStringsHandler->SetCallbackDrawString([](const std::string& key, D3DCOLOR color, const Vec2& pos, const Vec2& area, float scale, int flags)
 		{
-			g_Renderer.AddString(
-				key,
-				Vector2((pos.x / g_Configuration.ScreenWidth)  * DISPLAY_SPACE_RES.x,
-						(pos.y / g_Configuration.ScreenHeight) * DISPLAY_SPACE_RES.y),
-				Vector2((area.x / g_Configuration.ScreenWidth)  * DISPLAY_SPACE_RES.x,
-						(area.y / g_Configuration.ScreenHeight) * DISPLAY_SPACE_RES.y),
-				Color(color), scale, flags);
+			TEN::Scripting::ScriptScreen::AddText(key, Vector2(pos.x, pos.y), Vector2(area.x, area.y), Color(color), scale, flags);
 		});
 	}
 

@@ -475,6 +475,7 @@ namespace TEN::Renderer
 		void PrepareRipples(RenderView& view);
 		void PrepareUnderwaterBloodParticles(RenderView& view);
 		void DrawFullScreenQuad(ITextureBase* texture, Vector3 color, bool fit = true, float customAspect = 0.0f);
+		void DrawFullScreenPicture(ITextureBase* texture, const Vector3& color, float customAspect = 0.0f);
 		void DrawTouchControls();
 		ITexture2D* GetTouchImage(int imageID, int size, float ringWidth);
 		void DrawTouchImage(int imageID, const Vector2& center, float diameter, float ringWidth, float alpha, const Vector2& screenSize);
@@ -822,6 +823,8 @@ namespace TEN::Renderer
 		void ClearScene();
 		void DrawDisplayPickup(const DisplayPickup& pickup);
 		int  Synchronize();
+		std::vector<std::string> GetStringLines(const std::string& string, float width, float stringScale) const;
+		std::vector<Vector4> GetStringLineRects(const std::string& string, const Vector2& pos, const Vector2& area, float scale, int flags) const;
 		void AddString(int x, int y, const std::string& string, unsigned int color, int flags);
 		void AddString(const std::string& string, const Vector2& pos, const Color& color, float scale, int flags);
 		void AddString(const std::string& string, const Vector2& pos, const Vector2& area, const Color& color, float scale, int flags);
@@ -884,6 +887,8 @@ namespace TEN::Renderer
 		float						GetFramerateMultiplier() const;
 		float						GetInterpolationFactor(bool forceRawValue = false) const;
 		Vector2i					GetScreenResolution() const;
+		std::optional<float>		GetSpriteAspect(GAME_OBJECT_ID objectID, int spriteID) const;
+		const PictureSurface*		GetPictureSurface(GAME_OBJECT_ID objectID, int spriteID) const;
 		int							GetScreenRefreshRate() const;
 		std::optional<Vector2>		Get2DPosition(const Vector3& pos) const;
 		std::pair<Vector3, Vector3> GetRay(const Vector2& pos) const;
