@@ -14,6 +14,8 @@
 // - A bar along the top or the bottom keeps its share of the width and the height. Any other picture that
 //   lies whole on a 16:9 screen does so on this one.
 // What lies on a box, such as the texts in it, stays there and is as large as there on a 16:9 screen.
+// Small pictures, and texts beside them, that would come too close to each other on a narrower screen lie as they
+// do on a 16:9 one.
 // Films, and the pictures shown while a level loads, are whole too.
 //
 // On every screen texts have the room and break at the words they do at 1920 x 1080.
