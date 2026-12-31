@@ -176,6 +176,9 @@ namespace TEN::Renderer
 				_stPostProcessBuffer.LensFlares[i].Color = view.LensFlaresToDraw[i].Color.ToVector3();
 			}
 			_stPostProcessBuffer.NumLensFlares = (int)view.LensFlaresToDraw.size();
+
+			// Up to 1.8.0 a lens flare had smaller rings and was added to the picture as it is.
+			_stPostProcessBuffer.IsEarlyLensFlare = (g_Level.MadeFor < MADE_FOR_1_8_1) ? 1 : 0;
 			UpdateConstantBuffer(&_stPostProcessBuffer, _cbPostProcessBuffer.get());
 
 			BindRenderTargetAsTexture(TextureRegister::ColorMap, _postProcessRenderTarget[currentRenderTarget]->GetRenderTarget(), SamplerStateRegister::PointWrap);
