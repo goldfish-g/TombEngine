@@ -113,6 +113,7 @@ struct MirrorData
 constexpr auto MADE_FOR_1_0_8  = 8;
 constexpr auto MADE_FOR_1_1    = 10;
 constexpr auto MADE_FOR_1_3    = 30;
+constexpr auto MADE_FOR_1_5    = 50;
 constexpr auto MADE_FOR_1_6    = 60;
 constexpr auto MADE_FOR_1_7    = 70;
 constexpr auto MADE_FOR_1_8    = 80;

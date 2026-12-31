@@ -631,6 +631,10 @@ void InitializeScripting(int levelIndex, bool loadGame)
 		g_GameScript->InitCallbacks();
 		g_GameStringsHandler->SetCallbackDrawString([](const std::string& key, D3DCOLOR color, const Vec2& pos, const Vec2& area, float scale, int flags)
 		{
+			// From 1.5 to 1.11.1 the title threw such texts away, so that nobody has ever seen them there.
+			if (CurrentLevel == 0 && g_Level.MadeFor >= MADE_FOR_1_5 && g_Level.MadeFor < MADE_FOR_2_0)
+				return;
+
 			TEN::Scripting::ScriptScreen::AddText(key, Vector2(pos.x, pos.y), Vector2(area.x, area.y), Color(color), scale, flags);
 		});
 	}
