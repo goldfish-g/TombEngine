@@ -23,6 +23,9 @@ namespace TEN::Scripting::ScriptScreen
 	constexpr auto UNFRAMED_ASPECT_MIN = 1.59f;
 	constexpr auto UNFRAMED_ASPECT_MAX = 1.79f;
 
+	// On a screen narrower than 16:9, small pictures can come closer to each other.
+	constexpr auto NARROW_ASPECT_MAX = 1.77f;
+
 	constexpr auto WHOLE_SCREEN = Vector4(0.0f, 0.0f, 1.0f, 1.0f);
 
 	constexpr auto EDGE_TOLERANCE = 0.005f; // Of the screen.
@@ -114,7 +117,7 @@ namespace TEN::Scripting::ScriptScreen
 
 	static auto Texts	= std::vector<Text>{};
 	static auto Boxes	= std::vector<Box>{}; // The largest first.
-	static auto Panels	= std::vector<Vector4>{}; // Edges on the reference screen, in its pixels.
+	static auto Panels	= std::vector<Vector4>{}; // What lies at them is in no group. Edges on the reference screen, in its pixels.
 
 	static auto Groups			= std::vector<Group>{};
 	static bool AreGroupsFinal	= false; // While nothing on the screen changes.
@@ -313,6 +316,16 @@ namespace TEN::Scripting::ScriptScreen
 		};
 	}
 
+	// Layout as the script asks for it.
+	static DisplaySpriteLayoutData GetPlainLayout(const DisplaySprite& displaySprite, float spriteAspect)
+	{
+		auto screenSize = GetRealSize();
+		float screenAspect = screenSize.x / screenSize.y;
+		return CalculateDisplaySpriteLayout(
+			spriteAspect, displaySprite.Scale, displaySprite.Orientation, displaySprite.AlignMode, displaySprite.ScaleMode,
+			screenAspect, screenAspect / DISPLAY_SPACE_ASPECT);
+	}
+
 	// Layout on a screen the game fills.
 	static DisplaySpriteLayoutData GetUnframedLayout(const DisplaySprite& displaySprite, float spriteAspect, PictureKind kind)
 	{
@@ -322,9 +335,7 @@ namespace TEN::Scripting::ScriptScreen
 
 		auto screenSize = GetRealSize();
 		float screenAspect = screenSize.x / screenSize.y;
-		auto layout = CalculateDisplaySpriteLayout(
-			spriteAspect, displaySprite.Scale, displaySprite.Orientation, displaySprite.AlignMode, displaySprite.ScaleMode,
-			screenAspect, screenAspect / DISPLAY_SPACE_ASPECT);
+		auto layout = GetPlainLayout(displaySprite, spriteAspect);
 
 		// A stretched picture has the same share of every screen.
 		if (displaySprite.ScaleMode == DisplaySpriteScaleMode::Stretch)
@@ -485,7 +496,7 @@ namespace TEN::Scripting::ScriptScreen
 	static bool TestNarrowScreen()
 	{
 		auto screenSize = GetRealSize();
-		return (IsHandheld() && (screenSize.x / screenSize.y) < UNFRAMED_ASPECT_MIN);
+		return (IsHandheld() && (screenSize.x / screenSize.y) < NARROW_ASPECT_MAX);
 	}
 
 	// Small pictures that are seen and lie on no box.
@@ -512,7 +523,9 @@ namespace TEN::Scripting::ScriptScreen
 			if (std::any_of(AnchorPositions.begin(), AnchorPositions.end(), [&](const Vector2& pos) { return TestSamePlace(pos, reference.Anchor); }))
 				continue;
 
-			auto edges = GetEdges(displaySprite, GetUnframedLayout(displaySprite, *spriteAspect, PictureKind::Part));
+			auto edges = GetEdges(displaySprite, TestFrameNeed() ?
+				GetUnframedLayout(displaySprite, *spriteAspect, PictureKind::Part) :
+				GetPlainLayout(displaySprite, *spriteAspect));
 			elements.push_back(Element
 			{
 				reference.Anchor, false, displaySprite.ObjectID, displaySprite.SpriteID,
@@ -717,7 +730,8 @@ namespace TEN::Scripting::ScriptScreen
 		Panels.clear();
 
 		auto cover = std::optional<DisplaySprite>{};
-		if (TestFrameNeed())
+		bool isFrameNeeded = TestFrameNeed();
+		if (isFrameNeeded || TestNarrowScreen())
 		{
 			for (const auto& displaySprite : DisplaySprites)
 			{
@@ -727,6 +741,17 @@ namespace TEN::Scripting::ScriptScreen
 
 				auto edges = GetEdges(displaySprite, GetReferenceLayout(displaySprite, *spriteAspect));
 				auto kind = GetPictureKind(displaySprite, edges);
+
+				// Without frames, a large picture is where the script has it, and so is what lies on it.
+				if (!isFrameNeeded)
+				{
+					bool isSeenThrough = (kind == PictureKind::Overlay || (kind == PictureKind::Cover && GetOpacity(displaySprite) < HIDING_OPACITY));
+					if (TestLarge(edges) && !isSeenThrough)
+						Panels.push_back(GetReferenceEdges(edges));
+
+					continue;
+				}
+
 				if (kind == PictureKind::Cover && (!cover.has_value() || GetOpacity(displaySprite) >= GetOpacity(*cover)))
 					cover = displaySprite;
 
@@ -777,7 +802,8 @@ namespace TEN::Scripting::ScriptScreen
 			spriteAspect, displaySprite.Scale, displaySprite.Orientation, displaySprite.AlignMode, displaySprite.ScaleMode,
 			screenAspect, screenAspect / DISPLAY_SPACE_ASPECT);
 
-		if (displaySprite.Source != DisplaySpritePhase::Control || !TestFrameNeed())
+		bool isFrameNeeded = TestFrameNeed();
+		if (displaySprite.Source != DisplaySpritePhase::Control || (!isFrameNeeded && Groups.empty()))
 			return layout;
 
 		auto referenceLayout = GetReferenceLayout(displaySprite, spriteAspect);
@@ -797,7 +823,7 @@ namespace TEN::Scripting::ScriptScreen
 		{
 			layout = GetAreaLayout(displaySprite.Position, referenceLayout, (box != nullptr) ? box->Area : group->Area);
 		}
-		else
+		else if (isFrameNeeded)
 		{
 			layout = GetUnframedLayout(displaySprite, spriteAspect, kind);
 		}
@@ -823,11 +849,14 @@ namespace TEN::Scripting::ScriptScreen
 
 	DisplaySpriteLayoutData GetAnchorLayout(const DisplaySprite& displaySprite, float spriteAspect, float screenAspect)
 	{
-		if (TestFrameNeed())
+		bool isFrameNeeded = TestFrameNeed();
+		if (isFrameNeeded || TestNarrowScreen())
+			AnchorPositions.push_back(displaySprite.Position / DISPLAY_SPACE_RES);
+
+		if (isFrameNeeded)
 		{
 			auto referenceLayout = GetReferenceLayout(displaySprite, spriteAspect);
 			auto edges = GetEdges(displaySprite, referenceLayout);
-			AnchorPositions.push_back(edges.Anchor);
 			if (FrameShare > 0.0f || GetBox(edges.Anchor, GetExtent(edges)) != nullptr ||
 				MakeBox(displaySprite, spriteAspect, edges, GetPictureKind(displaySprite, edges)).has_value())
 			{
