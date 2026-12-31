@@ -4,6 +4,7 @@
 #include "./Math.hlsli"
 
 // MadeFor: minor * 10 + patch of TombEngine 1.x for a converted level (Specific/level.h), which is lit as that version did it.
+#define MADE_FOR_1_0_8 8
 #define MADE_FOR_1_1   10
 #define MADE_FOR_1_7   70
 #define MADE_FOR_1_7_1 71

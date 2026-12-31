@@ -3668,7 +3668,8 @@ namespace TEN::Gui
 
 	void GuiController::DrawCompass(ItemInfo* item)
 	{
-		if (!Lara.Inventory.HasCompass)
+		// Before 1.0.8, the compass was not drawn.
+		if (!Lara.Inventory.HasCompass || g_Level.MadeFor < MADE_FOR_1_0_8)
 			return;
 
 		constexpr auto POS_2D	  = Vector2(130.0f, 450.0f);

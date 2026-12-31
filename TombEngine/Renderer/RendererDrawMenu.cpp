@@ -994,9 +994,10 @@ namespace TEN::Renderer
 		float scale = Lerp(pickup.PrevScale, pickup.Scale, GetInterpolationFactor());
 		float opacity = Lerp(pickup.PrevOpacity, pickup.Opacity, GetInterpolationFactor());
 		int invObjectID = g_Gui.ConvertObjectToInventoryItem(pickup.ObjectID);
+		int meshBits = (g_Level.MadeFor < MADE_FOR_1_9) ? NO_JOINT_BITS : InventoryObjectTable[invObjectID].MeshBits; // Up to 1.8, all of the item.
 
 		// Draw display pickup.
-		DrawObjectIn2DSpace(pickup.ObjectID, pos, orient, scale, opacity, InventoryObjectTable[invObjectID].MeshBits);
+		DrawObjectIn2DSpace(pickup.ObjectID, pos, orient, scale, opacity, meshBits);
 
 		// Draw count string.
 		if (pickup.Count != 1)
@@ -1016,6 +1017,7 @@ namespace TEN::Renderer
 	void Renderer::DrawObjectIn2DSpace(int objectNumber, Vector2 pos2D, EulerAngles orient, float scale, float opacity, int meshBits)
 	{
 		constexpr auto AMBIENT_LIGHT_COLOR = Vector4(0.5f, 0.5f, 0.5f, 1.0f);
+		constexpr auto OLD_SCREEN_HEIGHT   = 1080.0f;
 
 		auto screenRes = GetScreenResolution();
 		auto factor = Vector2(
@@ -1025,12 +1027,19 @@ namespace TEN::Renderer
 		pos2D *= factor;
 		scale *= (factor.x > factor.y) ? factor.y : factor.x;
 
+		// Up to 1.10, an item was never faded, its cut-out faces had hard edges, and its height was in pixels of the
+		// screen: here those of a screen of 1080 lines, as a PC has, so that it hangs as high on any other.
+		bool isOld = (g_Level.MadeFor < MADE_FOR_1_11);
+		float offsetFactor = isOld ? (screenRes.y / OLD_SCREEN_HEIGHT) : factor.y;
+		if (isOld)
+			opacity = 1.0f;
+
 		int invObjectID = g_Gui.ConvertObjectToInventoryItem(objectNumber);
 		if (invObjectID != NO_VALUE)
 		{
 			const auto& invObject = InventoryObjectTable[invObjectID];
 
-			pos2D.y += invObject.YOffset * factor.y;
+			pos2D.y += invObject.YOffset * offsetFactor;
 			orient += invObject.Orientation;
 		}
 
@@ -1062,6 +1071,7 @@ namespace TEN::Renderer
 		auto hudCamera = CCameraMatrixBuffer{};
 		hudCamera.CamDirectionWS = -Vector4::UnitZ;
 		hudCamera.ViewProjection = viewMatrix * projMatrix;
+		hudCamera.ViewSize = screenRes.ToVector2();
 		hudCamera.Frame = GlobalCounter;
 		hudCamera.InterpolatedFrame = (float)GlobalCounter + GetInterpolationFactor();
 		hudCamera.Gamma = g_Configuration.Gamma;
@@ -1107,7 +1117,7 @@ namespace TEN::Renderer
 					if ((animated == 1) ^ bucket.Animated || bucket.NumVertices == 0)
 						continue;
 
-					SetBlendMode(GetBlendModeFromAlpha((bucket.BlendMode == BlendMode::AlphaTest) ? BlendMode::AlphaBlend : bucket.BlendMode, color.w));
+					SetBlendMode(GetBlendModeFromAlpha((!isOld && bucket.BlendMode == BlendMode::AlphaTest) ? BlendMode::AlphaBlend : bucket.BlendMode, color.w));
 					SetCullMode(CullMode::CounterClockwise);
 					SetDepthState(DepthState::Write);
 
@@ -1162,7 +1172,7 @@ namespace TEN::Renderer
 					if ((animated == 1) ^ bucket.Animated || bucket.NumVertices == 0)
 						continue;
 
-					SetBlendMode(GetBlendModeFromAlpha((bucket.BlendMode == BlendMode::AlphaTest) ? BlendMode::AlphaBlend : bucket.BlendMode, color.w));
+					SetBlendMode(GetBlendModeFromAlpha((!isOld && bucket.BlendMode == BlendMode::AlphaTest) ? BlendMode::AlphaBlend : bucket.BlendMode, color.w));
 					SetCullMode(CullMode::CounterClockwise);
 					SetDepthState(DepthState::Write);
 
