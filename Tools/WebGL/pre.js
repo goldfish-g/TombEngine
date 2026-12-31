@@ -132,25 +132,45 @@ Module['tenWebVideo'] = {
 
   // Into the texture bound to the context, of the given size: the video's own, or
   // smaller for large videos, which a canvas scales down first.
+  // Browsers copy a frame from GPU to GPU only with texImage2D: 0.4 ms for 1920x1080, where
+  // texSubImage2D can take 60 ms through the CPU. The engine's textures have a fixed size,
+  // which texImage2D refuses, so the frame goes into a texture of the player's first.
   upload: function (id, gl, width, height) {
     var player = this.players[id];
     if (!player || player.video.readyState < 2 || player.video.videoWidth === 0)
       return;
 
-    var video = player.video;
-    if (video.videoWidth === width && video.videoHeight === height) {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
-      return;
+    var source = player.video;
+    if (source.videoWidth !== width || source.videoHeight !== height) {
+      if (!player.canvas || player.canvas.width !== width || player.canvas.height !== height) {
+        player.canvas = document.createElement('canvas');
+        player.canvas.width = width;
+        player.canvas.height = height;
+        player.context = player.canvas.getContext('2d');
+      }
+      player.context.drawImage(source, 0, 0, width, height);
+      source = player.canvas;
     }
 
-    if (!player.canvas || player.canvas.width !== width || player.canvas.height !== height) {
-      player.canvas = document.createElement('canvas');
-      player.canvas.width = width;
-      player.canvas.height = height;
-      player.context = player.canvas.getContext('2d');
+    if (!player.texture) {
+      player.gl = gl;
+      player.texture = gl.createTexture();
+      player.framebuffer = gl.createFramebuffer();
     }
-    player.context.drawImage(video, 0, 0, width, height);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, player.canvas);
+
+    var texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    var framebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+
+    gl.bindTexture(gl.TEXTURE_2D, player.texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); // There are no smaller levels.
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, player.framebuffer);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, player.texture, 0);
+
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
   },
 
   // The average colour of the frame shown, as 0xRRGGBB.
@@ -182,6 +202,10 @@ Module['tenWebVideo'] = {
     player.video.removeAttribute('src');
     player.video.load();
     player.video.remove();
+    if (player.texture) {
+      player.gl.deleteTexture(player.texture);
+      player.gl.deleteFramebuffer(player.framebuffer);
+    }
     if (player.objectUrl)
       URL.revokeObjectURL(player.objectUrl);
     delete this.players[id];
