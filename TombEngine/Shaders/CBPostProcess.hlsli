@@ -26,7 +26,8 @@ cbuffer CBPostProcess : register(b7)
     //--
     int NumLensFlares;
     float DownscaleFactor;
-    float2 CPostProcessBuffer_Padding0;
+    float CPostProcessBuffer_Padding0;
+    int IsEarlyLensFlare;
     //--
     float2 TexelSize; 
     float2 BlurDirection; 

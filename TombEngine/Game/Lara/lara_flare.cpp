@@ -508,8 +508,8 @@ bool DoFlareLight(ItemInfo& item, const Vector3i& pos, int flareLife)
 	// Spawn dynamic light.
 	SpawnDynamicPointLight(lightPos, Color(color), falloff, false, GetHash(item.Name));
 
-	// Spawn lensflare if brightness is not 0.
-	if (settings.LensflareBrightness > EPSILON)
+	// Spawn lensflare if brightness is not 0. Before 1.6, burning flares had none.
+	if (settings.LensflareBrightness > EPSILON && g_Level.MadeFor >= MADE_FOR_1_6)
 	{
 		if (item.ObjectNumber == GAME_OBJECT_ID::ID_FLARE_ITEM)
 		{

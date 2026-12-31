@@ -38,6 +38,10 @@ namespace TEN::Scripting::ScriptScreen
 	// A box is at least that wide and high, in fractions of a 16:9 screen. The bar behind a line of a menu is no box.
 	constexpr auto BOX_SIZE_MIN = 0.25f;
 
+	// Small pictures and texts closer than that on the reference screen belong together. In its pixels.
+	constexpr auto GROUP_MARGIN	   = REFERENCE_SIZE.x * TEXT_MARGIN;
+	constexpr auto GROUP_TOLERANCE = REFERENCE_SIZE.y * EDGE_TOLERANCE;
+
 	// Game frames a picture that fades in takes from covering the screen to its frame, or back while it fades out.
 	// All else scripts draw goes with it.
 	constexpr auto FRAME_TIME = FPS / 3;
@@ -87,8 +91,37 @@ namespace TEN::Scripting::ScriptScreen
 		std::vector<Vector4> Lines = {}; // Left, top, right, bottom in pixels.
 	};
 
-	static auto Texts = std::vector<Text>{};
-	static auto Boxes = std::vector<Box>{}; // The largest first.
+	// A small picture or a text that lies on no box.
+	struct Element
+	{
+		Vector2		   Position = Vector2::Zero; // In fractions of the screen.
+		bool		   IsText	= false;
+		GAME_OBJECT_ID ObjectID = GAME_OBJECT_ID::ID_NO_OBJECT;
+		int			   SpriteID = 0;
+
+		// Left, top, right, bottom: on the reference screen in its pixels, and here in pixels letters are as large in.
+		Vector4 ReferenceEdges = Vector4::Zero;
+		Vector4 Edges		   = Vector4::Zero;
+	};
+
+	// Small pictures, and texts beside them, that would come too close to each other on this screen. They lie as they
+	// do on a 16:9 screen.
+	struct Group
+	{
+		std::vector<Element> Elements = {};
+		Vector4				 Area	  = Vector4::Zero; // Edges of that 16:9 screen, which may reach over this one.
+	};
+
+	static auto Texts	= std::vector<Text>{};
+	static auto Boxes	= std::vector<Box>{}; // The largest first.
+	static auto Panels	= std::vector<Vector4>{}; // Edges on the reference screen, in its pixels.
+
+	static auto Groups			= std::vector<Group>{};
+	static bool AreGroupsFinal	= false; // While nothing on the screen changes.
+	static auto GroupScreenSize = Vector2::Zero;
+	static auto TextElements	= std::vector<Element>{}; // Of this frame.
+	static auto PrevElements	= std::vector<Element>{};
+	static auto AnchorPositions = std::vector<Vector2>{}; // Of pictures a script asked the corners of in this frame.
 
 	static auto	 Cover		= std::optional<DisplaySprite>{}; // The picture that hides the game, or would if it were not faded.
 	static float FrameShare = 0.0f;							  // How far it has come from covering the screen to its frame.
@@ -350,6 +383,16 @@ namespace TEN::Scripting::ScriptScreen
 		return layout;
 	}
 
+	static bool TestLarge(const PictureEdges& edges)
+	{
+		return ((edges.Right - edges.Left) >= BOX_SIZE_MIN && (edges.Bottom - edges.Top) >= BOX_SIZE_MIN);
+	}
+
+	static Vector4 GetReferenceEdges(const PictureEdges& edges)
+	{
+		return (Vector4(edges.Left, edges.Top, edges.Right, edges.Bottom) * Vector4(REFERENCE_SIZE.x, REFERENCE_SIZE.y, REFERENCE_SIZE.x, REFERENCE_SIZE.y));
+	}
+
 	static float GetExtent(const PictureEdges& edges)
 	{
 		return ((edges.Right - edges.Left) * (edges.Bottom - edges.Top));
@@ -384,11 +427,8 @@ namespace TEN::Scripting::ScriptScreen
 	static std::optional<Box> MakeBox(const DisplaySprite& displaySprite, float spriteAspect, const PictureEdges& reference, PictureKind kind)
 	{
 		auto size = Vector2(reference.Right - reference.Left, reference.Bottom - reference.Top);
-		if (displaySprite.Orientation != 0 || (kind != PictureKind::Part && kind != PictureKind::Sheet) ||
-			size.x < BOX_SIZE_MIN || size.y < BOX_SIZE_MIN)
-		{
+		if (displaySprite.Orientation != 0 || (kind != PictureKind::Part && kind != PictureKind::Sheet) || !TestLarge(reference))
 			return std::nullopt;
-		}
 
 		auto screenSize = GetRealSize();
 		auto edges = GetEdges(displaySprite, GetUnframedLayout(displaySprite, spriteAspect, kind));
@@ -407,9 +447,274 @@ namespace TEN::Scripting::ScriptScreen
 		};
 	}
 
+	static bool TestSamePlace(const Vector2& pos0, const Vector2& pos1)
+	{
+		constexpr auto TOLERANCE = 0.0001f;
+		return (abs(pos0.x - pos1.x) < TOLERANCE && abs(pos0.y - pos1.y) < TOLERANCE);
+	}
+
+	static bool TestSameElement(const Element& element0, const Element& element1)
+	{
+		return (element0.IsText == element1.IsText && element0.ObjectID == element1.ObjectID && element0.SpriteID == element1.SpriteID &&
+				TestSamePlace(element0.Position, element1.Position));
+	}
+
+	// The group a text or a picture is in, whose place is given in fractions of the screen.
+	static const Group* GetGroup(const Element& element)
+	{
+		for (const auto& group : Groups)
+		{
+			for (const auto& groupElement : group.Elements)
+			{
+				if (TestSameElement(groupElement, element))
+					return &group;
+			}
+		}
+
+		return nullptr;
+	}
+
+	// How far two areas are from each other, less than 0 if one lies on the other.
+	static float GetGap(const Vector4& edges0, const Vector4& edges1)
+	{
+		return std::max(
+			std::max(edges0.x - edges1.z, edges1.x - edges0.z),
+			std::max(edges0.y - edges1.w, edges1.y - edges0.w));
+	}
+
+	static bool TestNarrowScreen()
+	{
+		auto screenSize = GetRealSize();
+		return (IsHandheld() && (screenSize.x / screenSize.y) < UNFRAMED_ASPECT_MIN);
+	}
+
+	// Small pictures that are seen and lie on no box.
+	static std::vector<Element> GetPictureElements()
+	{
+		auto size = GetSize();
+		auto elements = std::vector<Element>{};
+		for (const auto& displaySprite : DisplaySprites)
+		{
+			auto spriteAspect = g_Renderer.GetSpriteAspect(displaySprite.ObjectID, displaySprite.SpriteID);
+			if (displaySprite.Source != DisplaySpritePhase::Control || !spriteAspect.has_value() || GetOpacity(displaySprite) <= 0.0f)
+				continue;
+
+			auto reference = GetEdges(displaySprite, GetReferenceLayout(displaySprite, *spriteAspect));
+			auto referenceSize = Vector2(reference.Right - reference.Left, reference.Bottom - reference.Top);
+			bool isBar = (reference.Left <= EDGE_TOLERANCE && reference.Right >= (1.0f - EDGE_TOLERANCE));
+			if (isBar || referenceSize.x <= 0.0f || referenceSize.y <= 0.0f ||
+				TestLarge(reference) || GetBox(reference.Anchor, GetExtent(reference)) != nullptr)
+			{
+				continue;
+			}
+
+			// What a script places at the corners of a picture follows them already.
+			if (std::any_of(AnchorPositions.begin(), AnchorPositions.end(), [&](const Vector2& pos) { return TestSamePlace(pos, reference.Anchor); }))
+				continue;
+
+			auto edges = GetEdges(displaySprite, GetUnframedLayout(displaySprite, *spriteAspect, PictureKind::Part));
+			elements.push_back(Element
+			{
+				reference.Anchor, false, displaySprite.ObjectID, displaySprite.SpriteID,
+				GetReferenceEdges(reference),
+				Vector4(edges.Left, edges.Top, edges.Right, edges.Bottom) * Vector4(size.x, size.y, size.x, size.y)
+			});
+		}
+
+		return elements;
+	}
+
+	// Puts a group where it lies on a 16:9 screen: as far from the side it is at, and smaller only if it would not fit.
+	static void PlaceGroup(Group& group)
+	{
+		auto extent = group.Elements.front().ReferenceEdges;
+		for (const auto& element : group.Elements)
+		{
+			const auto& edges = element.ReferenceEdges;
+			extent = Vector4(std::min(extent.x, edges.x), std::min(extent.y, edges.y), std::max(extent.z, edges.z), std::max(extent.w, edges.w));
+		}
+
+		// Side of the screen a group is at: 0 for left or top, 1 for right or bottom, or between them.
+		auto getSide = [](float distance0, float distance1)
+		{
+			distance0 = std::max(distance0, 0.0f);
+			distance1 = std::max(distance1, 0.0f);
+			float side = ((distance0 + distance1) > EPSILON) ? (distance0 / (distance0 + distance1)) : 0.5f;
+			return ((side < (1.0f / 3.0f)) ? 0.0f : ((side > (2.0f / 3.0f)) ? 1.0f : 0.5f));
+		};
+
+		auto size = GetSize();
+		float sideX = getSide(extent.x, REFERENCE_SIZE.x - extent.z);
+		float sideY = getSide(extent.y, REFERENCE_SIZE.y - extent.w);
+
+		// The whole 16:9 screen always fits.
+		float reach = (sideX == 0.0f) ? extent.z : ((sideX == 1.0f) ? (REFERENCE_SIZE.x - extent.x) :
+			(std::max(abs(extent.x - (REFERENCE_SIZE.x / 2.0f)), abs(extent.z - (REFERENCE_SIZE.x / 2.0f))) * 2.0f));
+		float scale = std::clamp((size.x - GROUP_MARGIN) / std::max(reach, 1.0f), size.x / REFERENCE_SIZE.x, 1.0f);
+
+		auto areaSize = (REFERENCE_SIZE * scale) / size;
+		auto start = Vector2((1.0f - areaSize.x) * sideX, (1.0f - areaSize.y) * sideY);
+		group.Area = Vector4(start.x, start.y, start.x + areaSize.x, start.y + areaSize.y);
+
+		for (auto& element : group.Elements)
+		{
+			element.Edges =
+				(Vector4(start.x, start.y, start.x, start.y) * Vector4(size.x, size.y, size.x, size.y)) +
+				(element.ReferenceEdges * scale);
+		}
+	}
+
+	// Finds small pictures, and texts beside them, that would come closer to each other than on a 16:9 screen, or lie
+	// on each other. They stay together with all that adjoins them. What moves goes its own way.
+	static void UpdateGroups()
+	{
+		auto textElements = std::exchange(TextElements, {});
+		auto elements = (TestNarrowScreen() && FrameShare <= 0.0f) ? GetPictureElements() : std::vector<Element>{};
+		AnchorPositions.clear();
+
+		// On the way to a frame and back, all is moved from and to where it was.
+		if (FrameShare > 0.0f)
+			return;
+
+		if (!elements.empty())
+			elements.insert(elements.end(), textElements.begin(), textElements.end());
+
+		// The frame around a panel and the texts on it stay with the panel, which keeps its share of the screen.
+		elements.erase(std::remove_if(elements.begin(), elements.end(), [](const Element& element)
+		{
+			return std::any_of(Panels.begin(), Panels.end(), [&](const Vector4& edges) { return (GetGap(element.ReferenceEdges, edges) < GROUP_MARGIN); });
+		}), elements.end());
+
+		auto screenSize = GetRealSize();
+		bool isSameScreen = (screenSize == GroupScreenSize);
+		bool isSame = (isSameScreen && std::equal(elements.begin(), elements.end(), PrevElements.begin(), PrevElements.end(), [](const Element& element0, const Element& element1)
+		{
+			return (TestSameElement(element0, element1) && element0.ReferenceEdges == element1.ReferenceEdges);
+		}));
+		if (isSame && AreGroupsFinal)
+			return;
+
+		auto prevGroups = std::exchange(Groups, {});
+		auto prevElements = std::exchange(PrevElements, elements);
+		GroupScreenSize = screenSize;
+		AreGroupsFinal = true;
+
+		// Those together in the last frame stay so, or the display would jump as a bar on it becomes shorter.
+		// All others are groups of their own at first.
+		auto groups = std::vector<Group>(isSameScreen ? prevGroups.size() : 0);
+		int prevGroupCount = (int)groups.size();
+		for (const auto& element : elements)
+		{
+			auto testSame = [&](const Element& prevElement)
+			{
+				return (prevElement.IsText == element.IsText && TestSamePlace(prevElement.Position, element.Position));
+			};
+
+			if (!prevElements.empty() && std::none_of(prevElements.begin(), prevElements.end(), testSame))
+			{
+				AreGroupsFinal = false;
+				continue;
+			}
+
+			int index = 0;
+			while (index < prevGroupCount && std::none_of(prevGroups[index].Elements.begin(), prevGroups[index].Elements.end(), testSame))
+				index++;
+
+			if (index == prevGroupCount)
+			{
+				groups.push_back(Group{ { element } });
+			}
+			else
+			{
+				groups[index].Elements.push_back(element);
+			}
+		}
+
+		groups.erase(std::remove_if(groups.begin(), groups.end(), [](const Group& group) { return group.Elements.empty(); }), groups.end());
+
+		auto testGrouped = [](const Group& group0, const Group& group1)
+		{
+			return (group0.Elements.size() > 1 || group1.Elements.size() > 1);
+		};
+
+		auto testPairs = [](const Group& group0, const Group& group1, const auto& func)
+		{
+			return std::any_of(group0.Elements.begin(), group0.Elements.end(), [&](const Element& element0)
+			{
+				return std::any_of(group1.Elements.begin(), group1.Elements.end(), [&](const Element& element1) { return func(element0, element1); });
+			});
+		};
+
+		auto testClose = [&](const Group& group0, const Group& group1)
+		{
+			bool isGrouped = testGrouped(group0, group1);
+			return testPairs(group0, group1, [&](const Element& element0, const Element& element1)
+			{
+				// Texts beside each other are fitted by themselves.
+				if (element0.IsText && element1.IsText && !isGrouped)
+					return false;
+
+				// Of two that lie on each other, one is meant to.
+				float referenceGap = GetGap(element0.ReferenceEdges, element1.ReferenceEdges);
+				if (referenceGap < -GROUP_MARGIN)
+					return false;
+
+				return (GetGap(element0.Edges, element1.Edges) < (std::min(referenceGap, GROUP_MARGIN) - GROUP_TOLERANCE));
+			});
+		};
+
+		auto testAdjoining = [&](const Group& group0, const Group& group1)
+		{
+			return (testGrouped(group0, group1) && testPairs(group0, group1, [](const Element& element0, const Element& element1)
+			{
+				return (GetGap(element0.ReferenceEdges, element1.ReferenceEdges) < GROUP_MARGIN);
+			}));
+		};
+
+		// Joins the first two groups that pass a test, if there are any, and returns the joined group.
+		auto joinGroups = [&](const auto& test) -> Group*
+		{
+			for (int i = 0; i < groups.size(); i++)
+			{
+				for (int j = i + 1; j < groups.size(); j++)
+				{
+					if (!test(groups[i], groups[j]))
+						continue;
+
+					groups[i].Elements.insert(groups[i].Elements.end(), groups[j].Elements.begin(), groups[j].Elements.end());
+					groups.erase(groups.begin() + j);
+					return &groups[i];
+				}
+			}
+
+			return nullptr;
+		};
+
+		for (auto& group : groups)
+		{
+			if (group.Elements.size() > 1)
+				PlaceGroup(group);
+		}
+
+		// What adjoins a group belongs to it, so that comes first. Ends, as there is one group less each time.
+		Group* joinedGroup = nullptr;
+		while ((joinedGroup = joinGroups(testAdjoining)) != nullptr || (joinedGroup = joinGroups(testClose)) != nullptr)
+			PlaceGroup(*joinedGroup);
+
+		for (const auto& group : groups)
+		{
+			if (group.Elements.size() > 1)
+				Groups.push_back(group);
+		}
+
+		if (!Groups.empty() && prevGroups.empty())
+			TENLog("Small pictures lie as on a 16:9 screen, to stay apart.", LogLevel::Info);
+	}
+
 	void UpdateFrame()
 	{
 		Boxes.clear();
+		Panels.clear();
 
 		auto cover = std::optional<DisplaySprite>{};
 		if (TestFrameNeed())
@@ -428,6 +733,9 @@ namespace TEN::Scripting::ScriptScreen
 				auto box = MakeBox(displaySprite, *spriteAspect, edges, kind);
 				if (box.has_value())
 					Boxes.push_back(*box);
+
+				if (kind == PictureKind::Part && displaySprite.ScaleMode == DisplaySpriteScaleMode::Stretch && TestLarge(edges))
+					Panels.push_back(GetReferenceEdges(edges));
 			}
 
 			std::stable_sort(Boxes.begin(), Boxes.end(), [](const Box& box0, const Box& box1) { return (GetExtent(box0.Edges) > GetExtent(box1.Edges)); });
@@ -460,6 +768,7 @@ namespace TEN::Scripting::ScriptScreen
 			TENLog("A picture that hides the game is shown whole.", LogLevel::Info);
 
 		Cover = cover;
+		UpdateGroups();
 	}
 
 	DisplaySpriteLayoutData GetSpriteLayout(const DisplaySprite& displaySprite, float spriteAspect, float screenAspect)
@@ -480,9 +789,19 @@ namespace TEN::Scripting::ScriptScreen
 		auto kind = GetPictureKind(displaySprite, edges);
 		const auto* box = (kind == PictureKind::Part) ? GetBox(edges.Anchor, GetExtent(edges)) : nullptr;
 
-		layout = (box != nullptr) ?
-			GetAreaLayout(displaySprite.Position, referenceLayout, box->Area) :
-			GetUnframedLayout(displaySprite, spriteAspect, kind);
+		const auto* group = (kind == PictureKind::Part && box == nullptr) ?
+			GetGroup(Element{ edges.Anchor, false, displaySprite.ObjectID, displaySprite.SpriteID }) :
+			nullptr;
+
+		if (box != nullptr || group != nullptr)
+		{
+			layout = GetAreaLayout(displaySprite.Position, referenceLayout, (box != nullptr) ? box->Area : group->Area);
+		}
+		else
+		{
+			layout = GetUnframedLayout(displaySprite, spriteAspect, kind);
+		}
+
 		if (FrameShare <= 0.0f)
 			return layout;
 
@@ -508,6 +827,7 @@ namespace TEN::Scripting::ScriptScreen
 		{
 			auto referenceLayout = GetReferenceLayout(displaySprite, spriteAspect);
 			auto edges = GetEdges(displaySprite, referenceLayout);
+			AnchorPositions.push_back(edges.Anchor);
 			if (FrameShare > 0.0f || GetBox(edges.Anchor, GetExtent(edges)) != nullptr ||
 				MakeBox(displaySprite, spriteAspect, edges, GetPictureKind(displaySprite, edges)).has_value())
 			{
@@ -745,9 +1065,25 @@ namespace TEN::Scripting::ScriptScreen
 		auto text = Text{ string, (pos / size) * DISPLAY_SPACE_RES, (area / size) * DISPLAY_SPACE_RES, color, scale, flags };
 
 		const auto* box = GetBox(pos / size);
-		if (box != nullptr || FrameShare > 0.0f)
+		const auto* group = (const Group*)nullptr;
+		if (box == nullptr && TestNarrowScreen())
 		{
-			auto unframedArea = (box != nullptr) ? box->Area : WHOLE_SCREEN;
+			auto element = Element{ pos / size, true };
+			group = GetGroup(element);
+
+			MeasureText(text);
+			if (FrameShare <= 0.0f && !text.Lines.empty() && color.w > 0.0f)
+			{
+				float pixelScale = GetLetterScale(REFERENCE_SIZE) / GetLetterScale(GetRealSize());
+				element.ReferenceEdges = GetReferenceTextBox(text);
+				element.Edges = GetTextBox(text) * pixelScale;
+				TextElements.push_back(element);
+			}
+		}
+
+		if (box != nullptr || group != nullptr || FrameShare > 0.0f)
+		{
+			auto unframedArea = (box != nullptr) ? box->Area : ((group != nullptr) ? group->Area : WHOLE_SCREEN);
 			auto screenArea = GetArea(unframedArea);
 			auto screenSize = GetRealSize();
 			float letterScale = GetAreaLetterScale(unframedArea);
@@ -755,7 +1091,7 @@ namespace TEN::Scripting::ScriptScreen
 			text.Position = (Vector2(screenArea.x, screenArea.y) + ((pos / size) * GetSize(screenArea))) * DISPLAY_SPACE_RES;
 			text.Area = ((area * (letterScale / GetLetterScale(REFERENCE_SIZE))) / screenSize) * DISPLAY_SPACE_RES;
 			text.Scale *= letterScale / GetLetterScale(screenSize);
-			text.IsOnBox = (box != nullptr);
+			text.IsOnBox = (box != nullptr || group != nullptr);
 		}
 
 		Texts.push_back(text);

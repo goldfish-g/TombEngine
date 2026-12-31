@@ -28,7 +28,8 @@ namespace TEN::Renderer::ConstantBuffers
 		//--
 		int NumLensFlares; 
 		float DownscaleFactor;
-		Vector2 CPostProcessBuffer_Padding0;
+		float CPostProcessBuffer_Padding0;
+		int IsEarlyLensFlare;
 		//--
 		Vector2 TexelSize;
 		Vector2 BlurDirection;
