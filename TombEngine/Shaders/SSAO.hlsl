@@ -51,8 +51,11 @@ float PS(PixelShaderInput input) : SV_Target
 
     float2 noiseScale = ViewportSize / 4.0f;
 
-    float3 position = ReconstructPositionFromDepth(input.UV);
-    float3 encodedNormal = NormalsTexture.Sample(PointWrapSampler, input.UV).xyz;
+    // Drawn at fewer pixels than the scene, a pixel can lie between those of the scene. It is taken to be one of them:
+    // half a pixel off, its position is not on the surface the depth is from, which then darkens itself.
+    float2 sceneUV = (floor(input.UV * ViewSize) + 0.5f) * InvViewSize;
+    float3 position = ReconstructPositionFromDepth(sceneUV);
+    float3 encodedNormal = NormalsTexture.Sample(PointWrapSampler, sceneUV).xyz;
 
     float farMask = step(40960.0f, length(position)); // 1 if too far
     float noNormalMask = step(length(encodedNormal), 0.0001f); // 1 if normal is too small
