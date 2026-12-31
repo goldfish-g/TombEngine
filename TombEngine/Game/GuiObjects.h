@@ -301,6 +301,7 @@ namespace TEN::Gui
 		const char* ObjectName;
 		unsigned int MeshBits;
 		short RotFlags;
+		bool IsCustom = false; // Set by the level's script.
 	};
 
 	struct CombineList
@@ -359,6 +360,7 @@ namespace TEN::Gui
 	extern CombineList CombineTable[];
 
 	void ResetInventoryTablesToDefault();
+	void SetInventoryTableVersion(int madeFor);
 
 	void CombineRevolverLasersight(ItemInfo* item, bool flag);
 	void CombineCrossbowLasersight(ItemInfo* item, bool flag);

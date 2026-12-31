@@ -1600,6 +1600,7 @@ bool LoadLevel(const std::string& path, bool partial)
 		LastLevelFilePath = path;
 		LastLevelHash = levelHash;
 		g_Level.MadeFor = (version[3] > 0) ? version[3] : MADE_FOR_2_0;
+		TEN::Gui::SetInventoryTableVersion(g_Level.MadeFor);
 		LastLevelTimestamp = std::filesystem::last_write_time(fsPath);
 
 		// Only check version if this is not a dummy level, because dummy level is rarely updated.

@@ -6,6 +6,7 @@
 #include "Game/Lara/lara_one_gun.h"
 #include "Game/Lara/lara_two_guns.h"
 #include "Math/Math.h"
+#include "Specific/level.h"
 
 using namespace TEN::Math;
 
@@ -332,6 +333,26 @@ namespace TEN::Gui
 		{ CombineClockWorkBeetle, INV_OBJECT_BEETLE_PART1, INV_OBJECT_BEETLE_PART2, INV_OBJECT_BEETLE }
 	};
 
+	// What the table had before a version of TombEngine changed it, for levels made for an older one.
+	struct FormerInventoryObject
+	{
+		int				Version; // The first one with what is in the table now.
+		int				ID;
+		InventoryObject Object;
+	};
+
+	static const FormerInventoryObject FormerInventoryObjectTable[] =
+	{
+		{ MADE_FOR_1_8, INV_OBJECT_HK_AMMO,		{ ID_HK_AMMO_ITEM, 3, 0.5f, EulerAngles(0, ANGLE(90.0f), 0), OPT_USE, STRING_HK_AMMO, 0x02, INV_ROT_Y } },
+		{ MADE_FOR_1_8, INV_HK_MODE1,			{ ID_HK_AMMO_ITEM, 3, 0.5f, EulerAngles(0, ANGLE(90.0f), 0), OPT_USE, STRING_HK_RAPID_MODE, 0x03, INV_ROT_Y } },
+		{ MADE_FOR_1_8, INV_HK_MODE2,			{ ID_HK_AMMO_ITEM, 3, 0.5f, EulerAngles(0, ANGLE(90.0f), 0), OPT_USE, STRING_HK_BURST_MODE, 0x04, INV_ROT_Y } },
+		{ MADE_FOR_1_8, INV_HK_MODE3,			{ ID_HK_AMMO_ITEM, 3, 0.5f, EulerAngles(0, ANGLE(90.0f), 0), OPT_USE, STRING_HK_SNIPER_MODE, 0x05, INV_ROT_Y } },
+		{ MADE_FOR_1_8, INV_OBJECT_STOPWATCH,	{ ID_STOPWATCH_ITEM, 2, 0.4f, EulerAngles::Identity, OPT_STATS, STRING_STATISTICS, NO_JOINT_BITS, INV_ROT_Y } },
+
+		{ MADE_FOR_1_11, INV_OBJECT_LOAD_FLOPPY, { ID_PC_LOAD_INV_ITEM, 52, 0.3f, EulerAngles(0, ANGLE(180.0f), 0), OPT_LOAD, STRING_LOAD_GAME, NO_JOINT_BITS, INV_ROT_Y } },
+		{ MADE_FOR_1_11, INV_OBJECT_SAVE_FLOPPY, { ID_PC_SAVE_INV_ITEM, 52, 0.3f, EulerAngles(0, ANGLE(180.0f), 0), OPT_SAVE, STRING_SAVE_GAME, NO_JOINT_BITS, INV_ROT_Y } }
+	};
+
 	InventoryObject InventoryObjectTable[INVENTORY_TABLE_SIZE] = {};
 	CombineList CombineTable[MAX_COMBINES] = {};
 
@@ -339,6 +360,17 @@ namespace TEN::Gui
 	{
 		memcpy(InventoryObjectTable, DefaultInventoryObjectTable, sizeof(DefaultInventoryObjectTable));
 		memcpy(CombineTable, DefaultCombineTable, sizeof(DefaultCombineTable));
+	}
+
+	// Gives the table what the TombEngine a level was made for had in it, except for what the level's author put there.
+	void SetInventoryTableVersion(int madeFor)
+	{
+		for (const auto& former : FormerInventoryObjectTable)
+		{
+			auto& invObject = InventoryObjectTable[former.ID];
+			if (!invObject.IsCustom)
+				invObject = (madeFor < former.Version) ? former.Object : DefaultInventoryObjectTable[former.ID];
+		}
 	}
 
 	void CombineRevolverLasersight(ItemInfo* item, bool flag)

@@ -828,6 +828,7 @@ void FlowHandler::PrepareInventoryObjects()
 		invItem.MeshBits = refInvItem.MeshBits;
 		invItem.Options = refInvItem.MenuAction;
 		invItem.RotFlags = refInvItem.RotFlags;
+		invItem.IsCustom = true;
 	}
 }
 

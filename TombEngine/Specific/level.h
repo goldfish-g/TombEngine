@@ -113,7 +113,10 @@ struct MirrorData
 constexpr auto MADE_FOR_1_1    = 10;
 constexpr auto MADE_FOR_1_3    = 30;
 constexpr auto MADE_FOR_1_7    = 70;
+constexpr auto MADE_FOR_1_8    = 80;
+constexpr auto MADE_FOR_1_9    = 90;
 constexpr auto MADE_FOR_1_10   = 100;
+constexpr auto MADE_FOR_1_11   = 110;
 constexpr auto MADE_FOR_2_0    = 200;
 
 struct LevelData
