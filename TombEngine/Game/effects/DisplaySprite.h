@@ -138,7 +138,7 @@ namespace TEN::Effects::DisplaySprite
 			else
 			{
 				layout.HalfSize = (Vector2(DISPLAY_SPACE_RES.y) * scale) / 2.0f;
-				layout.HalfSize.x *= 1.0f / screenAspect;
+				layout.HalfSize.x *= screenAspect;
 				layout.AspectCorrection.x = 1.0f / aspectCorrectionBase;
 			}
 			break;

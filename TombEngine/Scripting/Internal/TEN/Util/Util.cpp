@@ -18,6 +18,7 @@
 #include "Scripting/Internal/TEN/Types/Vec2/Vec2.h"
 #include "Scripting/Internal/TEN/Types/Vec3/Vec3.h"
 #include "Scripting/Internal/TEN/Util/LevelLog.h"
+#include "Scripting/Internal/TEN/View/ScriptScreen.h"
 #include "Specific/configuration.h"
 #include "Specific/level.h"
 
@@ -53,6 +54,12 @@ namespace TEN::Scripting::Util
 		StaticMesh* mesh = nullptr;
 		auto vector = Vector3i::Zero;
 		return (LOS(&vector0, &vector1) && ObjectOnLOS2(&vector0, &vector1, &vector, &mesh) == NO_LOS_ITEM);
+	}
+
+	// Position in the window. Not PercentToScreen, which gives scripts the pixels they work in.
+	static Vec2 GetPixelPosition(const Vec2& percentPos)
+	{
+		return Vec2(std::round((g_Configuration.ScreenWidth / 100.0f) * percentPos.x), std::round((g_Configuration.ScreenHeight / 100.0f) * percentPos.y));
 	}
 
 	/// Calculate the horizontal distance between two positions.
@@ -106,8 +113,9 @@ namespace TEN::Scripting::Util
 	// str1:SetPosition(TEN.Util.PercentToScreen(50, 50))
 	static std::tuple<int, int> PercentToScreen(float x, float y)
 	{
-		float fWidth = g_Configuration.ScreenWidth;
-		float fHeight = g_Configuration.ScreenHeight;
+		auto screenSize = TEN::Scripting::ScriptScreen::GetSize();
+		float fWidth = screenSize.x;
+		float fHeight = screenSize.y;
 		int resX = (int)std::round(fWidth / 100.0f * x);
 		int resY = (int)std::round(fHeight / 100.0f * y);
 
@@ -149,8 +157,9 @@ namespace TEN::Scripting::Util
 	// local percentPos = TEN.Util.ScreenToPercent(screenPos.x, screenPos.y)
 	static std::tuple<float, float> ScreenToPercent(int x, int y)
 	{
-		float fWidth = g_Configuration.ScreenWidth;
-		float fHeight = g_Configuration.ScreenHeight;
+		auto screenSize = TEN::Scripting::ScriptScreen::GetSize();
+		float fWidth = screenSize.x;
+		float fHeight = screenSize.y;
 		float resX = x / fWidth * 100.0f;
 		float resY = y / fHeight * 100.0f;
 		return std::make_tuple(resX, resY);
@@ -190,7 +199,7 @@ namespace TEN::Scripting::Util
 	// end
 	static sol::optional <std::unique_ptr<Moveable>> PickMoveable(const Vec2& screenPos)
 	{
-		auto ray = GetRayFrom2DPosition(PercentToScreen(screenPos));
+		auto ray = GetRayFrom2DPosition(GetPixelPosition(screenPos));
 
 		auto vector = Vector3i::Zero;
 		int itemNumber = ObjectOnLOS2(&ray.first, &ray.second, &vector, nullptr);
@@ -216,7 +225,7 @@ namespace TEN::Scripting::Util
 	// end
 	static sol::optional <std::unique_ptr<Static>> PickStatic(const Vec2& screenPos)
 	{
-		auto ray = GetRayFrom2DPosition(PercentToScreen(screenPos));
+		auto ray = GetRayFrom2DPosition(GetPixelPosition(screenPos));
 
 		StaticMesh* mesh = nullptr;
 		auto vector = Vector3i::Zero;

@@ -673,6 +673,33 @@ namespace TEN::Renderer
 		return (forceRawValue || g_GameFlow->CurrentFreezeMode == FreezeMode::None) ? _interpolationFactor : 0.0f;
 	}
 
+	std::optional<float> Renderer::GetSpriteAspect(GAME_OBJECT_ID objectID, int spriteID) const
+	{
+		if (spriteID == VIDEO_SPRITE_ID)
+		{
+			if (_videoSprite.Texture == nullptr || !_videoSprite.Texture->IsValid() || _videoSprite.Height <= 0)
+				return std::nullopt;
+
+			return ((float)_videoSprite.Width / (float)_videoSprite.Height);
+		}
+
+		int index = Objects[objectID].meshIndex + spriteID;
+		if (index < 0 || index >= (int)_sprites.size() || _sprites[index].Height <= 0)
+			return std::nullopt;
+
+		return ((float)_sprites[index].Width / (float)_sprites[index].Height);
+	}
+
+	// Null for a film.
+	const PictureSurface* Renderer::GetPictureSurface(GAME_OBJECT_ID objectID, int spriteID) const
+	{
+		int index = Objects[objectID].meshIndex + spriteID;
+		if (spriteID == VIDEO_SPRITE_ID || index < 0 || index >= (int)_sprites.size())
+			return nullptr;
+
+		return &_sprites[index].Surface;
+	}
+
 	Vector2i Renderer::GetScreenResolution() const
 	{
 		return Vector2i(_graphicsDevice->GetScreenWidth(), _graphicsDevice->GetScreenHeight());

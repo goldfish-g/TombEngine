@@ -144,6 +144,7 @@ namespace TEN::Renderer::Native::WebGL2
         std::unique_ptr<ITexture2D> CreateTexture2D(int width, int height, SurfaceFormat format, void* data, bool isDynamic = false) override;
         std::unique_ptr<ITexture2D> CreateTexture2DFromFile(const std::string fileName) override;
         std::unique_ptr<ITexture2D> CreateTexture2DFromFileInMemory(int dataSize, unsigned char* data) override;
+        std::unique_ptr<ITexture2D> CreateTexture2DFromFileInMemory(int dataSize, unsigned char* data, const std::vector<Vector4>& areas, std::vector<PictureSurface>& surfaces) override;
         void UpdateTexture2D(ITexture2D* texture, std::vector<char> data) override;
 
         std::unique_ptr<ITexture3D> CreateTexture3D(int width, int height, int depth, SurfaceFormat format, const void* data) override;

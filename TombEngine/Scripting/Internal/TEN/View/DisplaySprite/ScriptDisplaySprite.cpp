@@ -9,6 +9,7 @@
 #include "Scripting/Internal/ReservedScriptNames.h"
 #include "Scripting/Internal/TEN/Types/Color/Color.h"
 #include "Scripting/Internal/TEN/View/DisplayAnchors/ScriptDisplayAnchors.h"
+#include "Scripting/Internal/TEN/View/ScriptScreen.h"
 #include "Scripting/Internal/TEN/Types/Vec2/Vec2.h"
 #include "Specific/level.h"
 
@@ -30,7 +31,6 @@ namespace TEN::Scripting::DisplaySprite
 	constexpr auto DEFAULT_ALIGN_MODE = DisplaySpriteAlignMode::Center;
 	constexpr auto DEFAULT_SCALE_MODE = DisplaySpriteScaleMode::Fit;
 	constexpr auto DEFAULT_BLEND_MODE = BlendMode::AlphaBlend;
-	constexpr auto DISPLAY_ASPECT = DISPLAY_SPACE_RES.x / DISPLAY_SPACE_RES.y;
 
 	void ScriptDisplaySprite::Register(sol::state& state, sol::table& parent)
 	{
@@ -216,7 +216,6 @@ namespace TEN::Scripting::DisplaySprite
 		// Screen data.
 		auto screenRes = Vector2(g_Configuration.ScreenWidth, g_Configuration.ScreenHeight);
 		float screenAspect = screenRes.x / screenRes.y;
-		float aspectCorrectionBase = screenAspect / DISPLAY_ASPECT;
 
 		// Convert scale, position and rotation.
 		auto convertedScale = _scale * SCALE_CONVERSION_COEFF;
@@ -228,9 +227,18 @@ namespace TEN::Scripting::DisplaySprite
 		auto scaleMode = scaleModeOpt.value_or(DEFAULT_SCALE_MODE);
 
 		// Calculate layout using shared helper function.
-		auto layout = CalculateDisplaySpriteLayout(
-			spriteAspect, convertedScale, convertedRot,
-			alignMode, scaleMode, screenAspect, aspectCorrectionBase);
+		auto displaySprite = TEN::Effects::DisplaySprite::DisplaySprite
+		{
+			.ObjectID = _objectID,
+			.SpriteID = _spriteID,
+			.Position = convertedPos,
+			.Orientation = convertedRot,
+			.Scale = convertedScale,
+			.Color = Vector4(_color),
+			.AlignMode = alignMode,
+			.ScaleMode = scaleMode
+		};
+		auto layout = ScriptScreen::GetAnchorLayout(displaySprite, spriteAspect, screenAspect);
 
 		// Calculate final position.
 		auto position = convertedPos + layout.Offset;

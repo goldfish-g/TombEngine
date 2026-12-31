@@ -142,6 +142,7 @@ void StringsHandler::ProcessDisplayStrings(float deltaTime)
 				if (str._flags[(size_t)DisplayStringOptions::VerticalBottom])
 					flags |= (int)PrintStringFlags::VerticalBottom;
 
+				str.UpdateScreenSize();
 				m_callbackDrawSring(cstr, str._color, str._position, str._area, str._scale, flags);
 
 				str._timeRemaining -= deltaTime;

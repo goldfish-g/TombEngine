@@ -69,6 +69,7 @@ private:
 	std::string _key	  = {};
 	Vec2		_position = Vec2(0, 0);
 	Vec2		_area	  = Vec2(0, 0);
+	Vec2		_screenSize = Vec2(0, 0); // Of the screen the position and the area were set for.
 	float		_scale	  = 1.0f;
 	D3DCOLOR	_color	  = 0xFFFFFFFF;
 	FlagArray	_flags	  = {};
@@ -86,6 +87,8 @@ private:
 
 public:
 	UserDisplayString(const std::string& key, const Vec2& pos, const Vec2& area, float scale, D3DCOLOR color, const FlagArray& flags, bool isTranslated, FreezeMode owner);
+
+	void UpdateScreenSize();
 };
 
 using DisplayStringID	 = unsigned int;

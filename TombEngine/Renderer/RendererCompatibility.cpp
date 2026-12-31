@@ -14,6 +14,7 @@
 #include "Objects/Generic/Object/objects.h"
 #include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 #include "Scripting/Include/ScriptInterfaceLevel.h"
+#include "Scripting/Internal/TEN/View/ScriptScreen.h"
 #include "Specific/level.h"
 
 using namespace TEN::Effects::Decal;
@@ -322,11 +323,29 @@ namespace TEN::Renderer
 		if (_staticTextures.size() > 0)
 			TENLog("Generated " + std::to_string(_staticTextures.size()) + " static mesh texture atlases.", LogLevel::Info);
 
+		auto spriteSurfaces = std::vector<PictureSurface>(g_Level.Sprites.size());
+
 		_spritesTextures.resize(g_Level.SpritesTextures.size());
 		for (int i = 0; i < g_Level.SpritesTextures.size(); i++)
 		{
+			auto spriteIDs = std::vector<int>{};
+			auto areas = std::vector<Vector4>{};
+			for (int j = 0; j < g_Level.Sprites.size() && TEN::Scripting::ScriptScreen::IsHandheld(); j++)
+			{
+				const auto& sprite = g_Level.Sprites[j];
+				if (sprite.tile != i)
+					continue;
+
+				spriteIDs.push_back(j);
+				areas.push_back(Vector4(sprite.x1, sprite.y1, sprite.x2, sprite.y3));
+			}
+
 			auto& texture = g_Level.SpritesTextures[i];
-			_spritesTextures[i] = _graphicsDevice->CreateTexture2DFromFileInMemory((int)texture.colorMapData.size(), texture.colorMapData.data());
+			auto surfaces = std::vector<PictureSurface>{};
+			_spritesTextures[i] = _graphicsDevice->CreateTexture2DFromFileInMemory((int)texture.colorMapData.size(), texture.colorMapData.data(), areas, surfaces);
+
+			for (int j = 0; j < spriteIDs.size(); j++)
+				spriteSurfaces[spriteIDs[j]] = std::move(surfaces[j]);
 		}
 
 		if (_spritesTextures.size() > 0)
@@ -876,6 +895,7 @@ namespace TEN::Renderer
 			sprite.Height = round((oldSprite->y3 - oldSprite->y2) * (float)sprite.Texture->GetHeight() + 1.0f);
 			sprite.X = oldSprite->x1 * sprite.Texture->GetWidth();
 			sprite.Y = oldSprite->y1 * sprite.Texture->GetHeight();
+			sprite.Surface = std::move(spriteSurfaces[i]);
 		}
 
 		for (int i = 0; i < SpriteSequencesIds.size(); i++)

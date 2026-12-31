@@ -1,6 +1,7 @@
 #pragma once
 #include <SimpleMath.h>
 #include "Renderer/Graphics/ITexture2D.h"
+#include "Renderer/Graphics/PictureSurface.h"
 
 namespace TEN::Renderer::Structures
 {
@@ -18,5 +19,6 @@ namespace TEN::Renderer::Structures
 		ITexture2D* Texture;
 		int X;
 		int Y;
+		PictureSurface Surface = {}; // Looked at where the game's screen is a phone's or a tablet's.
 	};
 }

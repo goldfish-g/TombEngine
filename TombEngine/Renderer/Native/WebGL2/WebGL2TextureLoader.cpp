@@ -16,6 +16,8 @@
 
 namespace TEN::Renderer::Native::WebGL2
 {
+    using TEN::Renderer::Graphics::PictureSurface;
+
     // Compressed formats of the WEBGL_compressed_texture_s3tc(_srgb),
     // EXT_texture_compression_rgtc and EXT_texture_compression_bptc extensions.
     constexpr GLenum COMPRESSED_RGBA_S3TC_DXT1		 = 0x83F1;
@@ -777,12 +779,163 @@ namespace TEN::Renderer::Native::WebGL2
         }
     }
 
-    DecodedTexture DecodeTextureFile(const unsigned char* data, int size, const TextureCapabilities& capabilities)
+    // Reads single pixels of a picture that may have stayed in the blocks of a compressed format.
+    class PixelReader
     {
+    public:
+        explicit PixelReader(const DecodedTexture& texture) :
+            _texture(texture),
+            _format(texture.Compressed ? GetBlockFormat(texture.InternalFormat) : BlockFormat::None)
+        {
+        }
+
+        bool IsReadable() const
+        {
+            if (!_texture.Valid || _texture.Levels.empty())
+                return false;
+
+            if (_texture.Compressed)
+                return (_format != BlockFormat::None);
+
+            return (_texture.Format == GL_RGBA && _texture.Type == GL_UNSIGNED_BYTE);
+        }
+
+        // Red, green, blue and alpha.
+        const unsigned char* Read(int x, int y)
+        {
+            const auto& data = _texture.Levels.front().Data;
+            if (_format == BlockFormat::None)
+                return data.data() + ((((size_t)y * _texture.Width) + x) * 4);
+
+            int block = ((y / 4) * ((_texture.Width + 3) / 4)) + (x / 4);
+            if (block != _block)
+            {
+                int pixelSize = 0;
+                _pixels = DecodeBlocks(_format, 4, 4, data.data() + ((size_t)block * GetBlockSize(_format)), pixelSize);
+                _block = block;
+            }
+
+            return _pixels.data() + ((((y % 4) * 4) + (x % 4)) * 4);
+        }
+
+    private:
+        const DecodedTexture& _texture;
+        BlockFormat _format = BlockFormat::None;
+        int _block = -1;
+        TextureBytes _pixels = {};
+
+        // Of those with four bytes a pixel.
+        static BlockFormat GetBlockFormat(GLenum internalFormat)
+        {
+            switch (internalFormat)
+            {
+            case COMPRESSED_RGBA_S3TC_DXT1:
+            case COMPRESSED_SRGB_ALPHA_S3TC_DXT1:
+                return BlockFormat::BC1;
+
+            case COMPRESSED_RGBA_S3TC_DXT3:
+            case COMPRESSED_SRGB_ALPHA_S3TC_DXT3:
+                return BlockFormat::BC2;
+
+            case COMPRESSED_RGBA_S3TC_DXT5:
+            case COMPRESSED_SRGB_ALPHA_S3TC_DXT5:
+                return BlockFormat::BC3;
+
+            case COMPRESSED_RGBA_BPTC_UNORM:
+            case COMPRESSED_SRGB_ALPHA_BPTC:
+                return BlockFormat::BC7;
+
+            default:
+                return BlockFormat::None;
+            }
+        }
+    };
+
+    static PictureSurface GetPictureSurface(const DecodedTexture& texture, PixelReader& reader, const Vector4& area)
+    {
+        constexpr auto SAMPLE_COUNT	   = PictureSurface::SAMPLE_COUNT;
+        constexpr auto COLOR_TOLERANCE = 4;
+        constexpr auto OPAQUE_ALPHA	   = 250;
+        constexpr auto EDGE_SHARE	   = 0.004f; // The outer samples lie that far inside: a picture's last pixels often fade.
+        constexpr auto BORDER_MAX	   = 4;		 // Pixels that may share a block with the picture beside it.
+
+        // First and last pixels. Areas name their corners or their centers.
+        int left = std::clamp((int)((area.x * texture.Width) + 0.25f), 0, texture.Width - 1);
+        int top = std::clamp((int)((area.y * texture.Height) + 0.25f), 0, texture.Height - 1);
+        int right = std::clamp((int)((area.z * texture.Width) + 0.25f), left, texture.Width - 1);
+        int bottom = std::clamp((int)((area.w * texture.Height) + 0.25f), top, texture.Height - 1);
+
+        auto getSampleOffset = [](int index, int size)
+        {
+            float share = EDGE_SHARE + ((1.0f - (EDGE_SHARE * 2)) * (index / (float)(SAMPLE_COUNT - 1)));
+            return (int)round(share * size);
+        };
+
+        auto color = std::array<unsigned char, 4>{};
+        memcpy(color.data(), reader.Read((left + right) / 2, (top + bottom) / 2), color.size());
+
+        auto isSameColor = [&color](const unsigned char* pixel)
+        {
+            for (int i = 0; i < color.size(); i++)
+            {
+                if (abs(pixel[i] - color[i]) > COLOR_TOLERANCE)
+                    return false;
+            }
+
+            return true;
+        };
+
+        auto surface = PictureSurface{};
+        surface.IsPlain = true;
+        surface.Alphas.reserve(SAMPLE_COUNT * SAMPLE_COUNT);
+
+        bool isOpaque = true;
+        for (int i = 0; i < SAMPLE_COUNT; i++)
+        {
+            int y = top + getSampleOffset(i, bottom - top);
+            for (int j = 0; j < SAMPLE_COUNT; j++)
+            {
+                const auto* pixel = reader.Read(left + getSampleOffset(j, right - left), y);
+                surface.Alphas.push_back(pixel[3]);
+                isOpaque &= (pixel[3] >= OPAQUE_ALPHA);
+            }
+        }
+
+        if (isOpaque)
+            surface.Alphas.clear();
+
+        // Block by block, so that each is decoded once. Most pictures end this at their first pixels.
+        int borderX = std::min(BORDER_MAX, (right - left) / 4);
+        int borderY = std::min(BORDER_MAX, (bottom - top) / 4);
+        for (int blockY = (top + borderY) & ~3; blockY <= (bottom - borderY) && surface.IsPlain; blockY += 4)
+        {
+            for (int blockX = (left + borderX) & ~3; blockX <= (right - borderX) && surface.IsPlain; blockX += 4)
+            {
+                for (int y = std::max(blockY, top + borderY); y <= std::min(blockY + 3, bottom - borderY); y++)
+                {
+                    for (int x = std::max(blockX, left + borderX); x <= std::min(blockX + 3, right - borderX); x++)
+                        surface.IsPlain &= isSameColor(reader.Read(x, y));
+                }
+            }
+        }
+
+        return surface;
+    }
+
+    DecodedTexture DecodeTextureFile(const unsigned char* data, int size, const TextureCapabilities& capabilities,
+                                     const std::vector<Vector4>& areas, std::vector<PictureSurface>& surfaces)
+    {
+        surfaces.assign(areas.size(), PictureSurface{});
         if (data == nullptr || size < 4)
             return {};
 
         auto texture = !memcmp(data, "DDS ", 4) ? DecodeDds(data, size, capabilities) : DecodePicture(data, size);
+
+        // While the pixels can still be read.
+        auto reader = PixelReader(texture);
+        for (int i = 0; i < areas.size() && reader.IsReadable(); i++)
+            surfaces[i] = GetPictureSurface(texture, reader, areas[i]);
+
         CompressForPhone(texture, capabilities);
         return texture;
     }
