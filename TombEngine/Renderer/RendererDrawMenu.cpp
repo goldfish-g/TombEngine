@@ -1029,6 +1029,7 @@ namespace TEN::Renderer
 
 		// Up to 1.10, an item was never faded, its cut-out faces had hard edges, and its height was in pixels of the
 		// screen: here those of a screen of 1080 lines, as a PC has, so that it hangs as high on any other.
+		// And a see-through part hid nothing that lies behind it (SetBlendMode turns the depth writing off for it).
 		bool isOld = (g_Level.MadeFor < MADE_FOR_1_11);
 		float offsetFactor = isOld ? (screenRes.y / OLD_SCREEN_HEIGHT) : factor.y;
 		if (isOld)
@@ -1119,7 +1120,8 @@ namespace TEN::Renderer
 
 					SetBlendMode(GetBlendModeFromAlpha((!isOld && bucket.BlendMode == BlendMode::AlphaTest) ? BlendMode::AlphaBlend : bucket.BlendMode, color.w));
 					SetCullMode(CullMode::CounterClockwise);
-					SetDepthState(DepthState::Write);
+					if (!isOld)
+						SetDepthState(DepthState::Write);
 
 					BindBucketTextures(bucket, TextureSource::Moveables, animated);
 					BindMaterial(bucket.MaterialIndex, false);
@@ -1174,7 +1176,8 @@ namespace TEN::Renderer
 
 					SetBlendMode(GetBlendModeFromAlpha((!isOld && bucket.BlendMode == BlendMode::AlphaTest) ? BlendMode::AlphaBlend : bucket.BlendMode, color.w));
 					SetCullMode(CullMode::CounterClockwise);
-					SetDepthState(DepthState::Write);
+					if (!isOld)
+						SetDepthState(DepthState::Write);
 
 					BindBucketTextures(bucket, TextureSource::Moveables, animated);
 					BindMaterial(bucket.MaterialIndex, false);
