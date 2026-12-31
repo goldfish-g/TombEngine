@@ -734,11 +734,10 @@ namespace TEN::Renderer
 				vertex.Effects |= (1 << BRIGHT_COLOR_VERTEX_SHIFT);
 		}
 
-		// Before 1.10.1, a face without a direction (NaN or nothing in the level file) got no light at all,
-		// only its room's. Since then it is lit as if it faced the camera.
+		// Before 1.10, a face without a direction (NaN or nothing in the level file) got no light at all, only its room's.
 		static inline bool IsUnlitFace(const Vector3& normal, const Vector3& tangent, const Vector3& binormal, bool isRoom)
 		{
-			if (g_Level.MadeFor >= MADE_FOR_1_10_1)
+			if (g_Level.MadeFor >= MADE_FOR_1_10)
 				return false;
 
 			float normalLength = normal.LengthSquared();
@@ -754,6 +753,17 @@ namespace TEN::Renderer
 				return !(normalLength > 0.0f);
 
 			return !(normalLength > 0.0f && tangentLength > 0.0f && binormalLength > 0.0f);
+		}
+
+		// Many faces have no tangent in the level file (NaN or nothing), which shaders cannot bring to length 1: such a
+		// face is black in menus. Any direction across the normal will do, as it leaves the normal what it is. The Windows
+		// programs draw these faces with their light as well (seen in 1.10.0).
+		static inline Vector3 GetTangent(const Vector3& normal, const Vector3& tangent)
+		{
+			if (tangent.Length() > EPSILON)
+				return tangent;
+
+			return normal.Cross((std::abs(normal.x) > std::abs(normal.y)) ? Vector3::UnitY : Vector3::UnitX);
 		}
 
 		static inline unsigned int PackVector3(Vector3 n, bool isUnlit = false)

@@ -114,7 +114,6 @@ constexpr auto MADE_FOR_1_1    = 10;
 constexpr auto MADE_FOR_1_3    = 30;
 constexpr auto MADE_FOR_1_7    = 70;
 constexpr auto MADE_FOR_1_10   = 100;
-constexpr auto MADE_FOR_1_10_1 = 101;
 constexpr auto MADE_FOR_2_0    = 200;
 
 struct LevelData

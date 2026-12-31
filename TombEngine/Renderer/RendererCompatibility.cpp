@@ -483,7 +483,7 @@ namespace TEN::Renderer
 						vertex->Normal = PackVector3(poly.normals[k], IsUnlitFace(poly.normals[k], poly.tangents[k], poly.binormals[k], true));
 						vertex->UV = poly.textureCoordinates[k];
 						vertex->Color = VectorColorToRGBA(Vector4(room.colors[index].x, room.colors[index].y, room.colors[index].z, 1.0f));
-						vertex->Tangent = PackVector3(poly.tangents[k]);
+						vertex->Tangent = PackVector3(GetTangent(poly.normals[k], poly.tangents[k]));
 						vertex->FaceNormal = PackVector3(poly.normal);
 
 						const unsigned long long primes[]{ 73856093ULL, 19349663ULL, 83492791ULL };
@@ -957,7 +957,7 @@ namespace TEN::Renderer
 					vertex.Position.z = meshPtr->positions[v].z;
 					 
 					vertex.Normal = PackVector3(poly->normals[k], IsUnlitFace(poly->normals[k], poly->tangents[k], poly->binormals[k], false));
-					vertex.Tangent = PackVector3(Vector3(poly->tangents[k].x, poly->tangents[k].y, poly->tangents[k].z));
+					vertex.Tangent = PackVector3(GetTangent(poly->normals[k], poly->tangents[k]));
 
 					vertex.FaceNormal = PackVector3(poly->normal);
 
