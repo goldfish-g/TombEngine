@@ -105,21 +105,32 @@ PixelShaderOutput PS(PixelShaderInput input) : SV_TARGET
 
     ShaderLight l;
     l.Intensity = 0.3f;
-    l.Shine = 0.3f;
+    l.Shine = l.Intensity;
     l.Type = LT_SUN;
     l.Direction = normalize(float3(-1.0f, -0.707f, -0.5f));
     // Up to 1.10, a yellow light, whatever the item's.
     l.Color.xyz = (MadeFor < MADE_FOR_1_11) ? float3(1.0f, 1.0f, 0.5f) : ModulateColor(Objects[0].AmbientLight.xyz);
 
+    // Up to 1.9, the shine took the normal as it came, as long as the item was large on the screen: here as large as on
+    // a screen of 1080 lines (ViewSize is 0 for items not placed by pixels, whose size is that of the item alone).
+    float3 shineNormal = normal;
+    if (MadeFor < MADE_FOR_1_10)
+        shineNormal = input.Normal * ((ViewSize.y > 0.0f) ? (1.8f / min(ViewSize.x / 800.0f, ViewSize.y / 600.0f)) : 1.0f);
+
     float3 lighting = DoDirectionalLight(pos, normal, l);
-    lighting += DoSpecularSun(normal, l, input.Sheen, specular, roughness);
+    lighting += DoSpecularSun(shineNormal, l, input.Sheen, specular, roughness);
+    // Up to 1.0.7, the light had no strength, and there was no grain.
+    if (MadeFor < MADE_FOR_1_0_8)
+        lighting = float3(0.0f, 0.0f, 0.0f);
     lighting += emissive;
 
      // Emissive material
-    output.Color.xyz += lighting * output.Color.a;
-    output.Color.xyz = saturate(output.Color.xyz);
-    if (MadeFor < MADE_FOR_1_11)
-        output.Color.xyz = AddNoise1_10(output.Color.xyz, normal);
+    // Up to 1.10, see-through parts were lit as much as others. Up to 1.9, the grain came from colors above 1 too.
+    output.Color.xyz += lighting * ((MadeFor < MADE_FOR_1_11) ? 1.0f : output.Color.a);
+    if (MadeFor >= MADE_FOR_1_10)
+        output.Color.xyz = saturate(output.Color.xyz);
+    if (MadeFor >= MADE_FOR_1_0_8 && MadeFor < MADE_FOR_1_11)
+        output.Color.xyz = saturate(AddNoise1_10(output.Color.xyz, normal));
     
     output.Emissive = float4(emissive, 1.0f);
 	
