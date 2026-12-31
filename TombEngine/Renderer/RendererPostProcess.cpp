@@ -274,6 +274,10 @@ namespace TEN::Renderer
 
 	void Renderer::SetPostProcessTint(Vector3 tint)
 	{
+		// Before 2.0, a tint was held at the normal brightness. Saves can have a brighter one too.
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+			tint = Vector3::Min(tint, (Vector3)NEUTRAL_COLOR);
+
 		_postProcessTint = tint;
 	}
 
