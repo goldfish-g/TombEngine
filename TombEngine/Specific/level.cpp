@@ -1423,47 +1423,32 @@ void LoadProperties()
 		g_Level.PropertyBlob = {};
 }
 
-// Unpacks a block chunk by chunk as it is read, so only one packed chunk is held beside it.
-static bool Decompress(std::ifstream& stream, char* dest, long long compressedSize, long long totalUncompressedSize)
+static bool Decompress(char* dest, char* compressedRegion, unsigned int totalUncompressedSize)
 {
-	auto read = [&](void* data, long long byteCount)
-	{
-		compressedSize -= byteCount;
-		return (compressedSize >= 0 && stream.read((char*)data, byteCount));
-	};
+	char* regionPtr = compressedRegion;
 
-	unsigned int numChunks = 0;
-	if (!read(&numChunks, sizeof(numChunks)))
-		return false;
+	unsigned int numChunks = *(unsigned int*)regionPtr;
+	regionPtr += sizeof(unsigned int);
 
-	auto chunk = std::vector<char>{};
-	long long totalDecompressed = 0;
+	char* destPtr = dest;
+	unsigned int totalDecompressed = 0;
 
 	for (unsigned int i = 0; i < numChunks; i++)
 	{
-		unsigned int chunkUncompressed = 0;
-		unsigned int chunkCompressed = 0;
-		if (!read(&chunkUncompressed, sizeof(chunkUncompressed)) || !read(&chunkCompressed, sizeof(chunkCompressed)))
-			return false;
+		unsigned int chunkUncompressed = *(unsigned int*)regionPtr;
+		regionPtr += sizeof(unsigned int);
+		unsigned int chunkCompressed = *(unsigned int*)regionPtr;
+		regionPtr += sizeof(unsigned int);
 
-		if (chunkCompressed > compressedSize || chunkUncompressed > totalUncompressedSize - totalDecompressed)
-			return false;
+		int result = LZ4_decompress_safe(regionPtr, destPtr, chunkCompressed, chunkUncompressed);
 
-		if (chunk.size() < chunkCompressed)
-			chunk = std::vector<char>(chunkCompressed);
-
-		if (!read(chunk.data(), chunkCompressed))
-			return false;
-
-		int result = LZ4_decompress_safe(chunk.data(), dest + totalDecompressed, chunkCompressed, chunkUncompressed);
 		if (result != (int)chunkUncompressed)
 			return false;
 
+		regionPtr += chunkCompressed;
+		destPtr += chunkUncompressed;
 		totalDecompressed += chunkUncompressed;
 	}
-
-	// Skip whatever follows the last chunk, up to the next block.
-	stream.seekg(compressedSize, std::ios::cur);
 
 	return totalDecompressed == totalUncompressedSize;
 }
@@ -1509,14 +1494,19 @@ static bool ReadCompressedBlock(std::ifstream& stream, bool skip)
 		return false;
 	}
 
+	auto compressedBuffer = (char*)malloc(compressedSize);
+	ReadBytes(stream, compressedBuffer, compressedSize);
 	DataPtr = (char*)malloc(uncompressedSize);
 
-	if (DataPtr == nullptr || !Decompress(stream, DataPtr, compressedSize, uncompressedSize))
+	if (!Decompress(DataPtr, compressedBuffer, uncompressedSize))
 	{
+		free(compressedBuffer);
 		free(DataPtr);
 		DataPtr = nullptr;
 		throw std::runtime_error("LZ4 decompression failed.");
 	}
+
+	free(compressedBuffer);
 
 	CurrentDataPtr = DataPtr;
 
