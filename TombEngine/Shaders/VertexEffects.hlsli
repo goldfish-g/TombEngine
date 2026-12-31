@@ -48,14 +48,14 @@ float Wibble(uint effect, int hash)
     float glow = DecodeGlow(effect);
     float move = DecodeMove(effect);
     
-    float enabled = (glow + move) > 0.0f ? 1.0f : 0.0f;
+    float shouldWibble = step(0.0f, glow + move);
     
     float phaseOffset = (float) hash * (1.0f / 256.0f);
     
     float phase = frac(InterpolatedFrame / WIBBLE_FRAME_PERIOD + phaseOffset);
 
     float wibble = sin(phase * PI2); // [-1,1]
-    return wibble * enabled;
+    return wibble * shouldWibble;
 }
 
 float GetWaterEffectDepthFactor(float3 position, float3 cameraPosition, float effectDepth)
