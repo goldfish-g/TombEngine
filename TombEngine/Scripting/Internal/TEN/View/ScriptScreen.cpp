@@ -2,6 +2,7 @@
 #include "Scripting/Internal/TEN/View/ScriptScreen.h"
 
 #include "Renderer/Renderer.h"
+#include "Scripting/Include/Strings/ScriptInterfaceStringsHandler.h"
 #include "Specific/configuration.h"
 #include "Specific/Input/TouchControls.h"
 
@@ -122,7 +123,8 @@ namespace TEN::Scripting::ScriptScreen
 	static auto Groups			= std::vector<Group>{};
 	static bool AreGroupsFinal	= false; // While nothing on the screen changes.
 	static auto GroupScreenSize = Vector2::Zero;
-	static auto TextElements	= std::vector<Element>{}; // Of this frame.
+	static auto TextElements	= std::vector<Element>{};
+	static bool IsMeasuring		= false; // Texts are only looked at, not drawn.
 	static auto PrevElements	= std::vector<Element>{};
 	static auto AnchorPositions = std::vector<Vector2>{}; // Of pictures a script asked the corners of in this frame.
 
@@ -537,6 +539,18 @@ namespace TEN::Scripting::ScriptScreen
 		return elements;
 	}
 
+	// The texts scripts show now. They are drawn in the next frame, but the pictures beside them are already in this one.
+	static std::vector<Element> GetTextElements()
+	{
+		TextElements.clear();
+
+		IsMeasuring = true;
+		g_GameStringsHandler->ProcessDisplayStrings(0.0f);
+		IsMeasuring = false;
+
+		return TextElements;
+	}
+
 	// Puts a group where it lies on a 16:9 screen: as far from the side it is at, and smaller only if it would not fit.
 	static void PlaceGroup(Group& group)
 	{
@@ -581,7 +595,6 @@ namespace TEN::Scripting::ScriptScreen
 	// on each other. They stay together with all that adjoins them. What moves goes its own way.
 	static void UpdateGroups()
 	{
-		auto textElements = std::exchange(TextElements, {});
 		auto elements = (TestNarrowScreen() && FrameShare <= 0.0f) ? GetPictureElements() : std::vector<Element>{};
 		AnchorPositions.clear();
 
@@ -590,7 +603,10 @@ namespace TEN::Scripting::ScriptScreen
 			return;
 
 		if (!elements.empty())
+		{
+			auto textElements = GetTextElements();
 			elements.insert(elements.end(), textElements.begin(), textElements.end());
+		}
 
 		// The frame around a panel and the texts on it stay with the panel, which keeps its share of the screen.
 		elements.erase(std::remove_if(elements.begin(), elements.end(), [](const Element& element)
@@ -623,7 +639,18 @@ namespace TEN::Scripting::ScriptScreen
 				return (prevElement.IsText == element.IsText && TestSamePlace(prevElement.Position, element.Position));
 			};
 
-			if (!prevElements.empty() && std::none_of(prevElements.begin(), prevElements.end(), testSame))
+			// What was not there before moves if something like it has left its place. Otherwise it has just appeared.
+			auto testLeft = [&](const Element& prevElement)
+			{
+				return (prevElement.IsText == element.IsText && prevElement.ObjectID == element.ObjectID &&
+						std::none_of(elements.begin(), elements.end(), [&](const Element& newElement)
+						{
+							return (newElement.IsText == prevElement.IsText && TestSamePlace(newElement.Position, prevElement.Position));
+						}));
+			};
+
+			if (std::none_of(prevElements.begin(), prevElements.end(), testSame) &&
+				std::any_of(prevElements.begin(), prevElements.end(), testLeft))
 			{
 				AreGroupsFinal = false;
 				continue;
@@ -1100,8 +1127,10 @@ namespace TEN::Scripting::ScriptScreen
 			auto element = Element{ pos / size, true };
 			group = GetGroup(element);
 
-			MeasureText(text);
-			if (FrameShare <= 0.0f && !text.Lines.empty() && color.w > 0.0f)
+			if (IsMeasuring && color.w > 0.0f)
+				MeasureText(text);
+
+			if (!text.Lines.empty())
 			{
 				float pixelScale = GetLetterScale(REFERENCE_SIZE) / GetLetterScale(GetRealSize());
 				element.ReferenceEdges = GetReferenceTextBox(text);
@@ -1109,6 +1138,9 @@ namespace TEN::Scripting::ScriptScreen
 				TextElements.push_back(element);
 			}
 		}
+
+		if (IsMeasuring)
+			return;
 
 		if (box != nullptr || group != nullptr || FrameShare > 0.0f)
 		{
