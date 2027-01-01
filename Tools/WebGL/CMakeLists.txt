@@ -115,6 +115,8 @@ target_link_options(TombEngine PRIVATE
     -sMAXIMUM_MEMORY=4GB
     # Lets the engine note when the browser refuses more (Specific/Platform/Web/WebMemory.cpp).
     -Wl,--wrap=emscripten_resize_heap
+    # Lets the browser end the threads with the page (Specific/Platform/Web/WebThreads.cpp).
+    -Wl,--wrap=emscripten_futex_wait
     -sINITIAL_MEMORY=512MB
     -sSTACK_SIZE=8MB
     # The engine's threads come from workers started with the page: the parallel
