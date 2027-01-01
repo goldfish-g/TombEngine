@@ -251,6 +251,11 @@ namespace TEN::SpotCam
 		if (TrackCameraInit && LastSpotCamSequence == sequence)
 		{
 			TrackCameraInit = false;
+
+			// Before 2.0, a script or volume that starts the camera again at every step kept it.
+			if (g_Level.MadeFor < MADE_FOR_2_0)
+				UseSpotCam = true;
+
 			return;
 		}
 
@@ -315,7 +320,9 @@ namespace TEN::SpotCam
 		if (firstCam.Flags & SCF_TRACKING_CAM)
 		{
 			// Tracking camera: pad with first camera, then all cameras, then pad with last.
-			Knots.Resize(SequenceCameraCount + SplineCameraKnots::TRACKING_KNOT_COUNT);
+			// Before 2.0, a single camera could do it too: it stays in place and turns after the player. The spline needs one more knot then.
+			bool isSteady = (SequenceCameraCount == 1 && g_Level.MadeFor < MADE_FOR_2_0);
+			Knots.Resize(SequenceCameraCount + SplineCameraKnots::TRACKING_KNOT_COUNT + (isSteady ? 1 : 0));
 			Knots.SetKnot(1, g_Level.SpotCams[FirstCameraIndex]);
 			SplineFromOffset = 0;
 
@@ -323,6 +330,9 @@ namespace TEN::SpotCam
 				Knots.SetKnot(i + 2, g_Level.SpotCams[FirstCameraIndex + i]);
 
 			Knots.SetKnot(SequenceCameraCount + 2, g_Level.SpotCams[LastCameraIndex]);
+
+			if (isSteady)
+				Knots.SetKnot(SequenceCameraCount + 3, g_Level.SpotCams[LastCameraIndex]);
 		}
 		else if (firstCam.Flags & SCF_CUT_PAN)
 		{
@@ -611,6 +621,9 @@ namespace TEN::SpotCam
 	
 		const auto& firstCam = g_Level.SpotCams[FirstCameraIndex];
 		int knotCount = (firstCam.Flags & SCF_TRACKING_CAM) ? (SequenceCameraCount + 2) : 4;
+
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+			knotCount = std::max(knotCount, 4);
 
 		// Spline() needs at least 4 knots to form a valid segment.
 		if (knotCount < 4)
