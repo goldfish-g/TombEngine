@@ -111,6 +111,8 @@ engine, which several of their licences want to go along with every copy.
   for it fails in its own way. The engine notes refusals (`WebMemory.h`): a level that can't be loaded
   after one says so with `Module.onEngineError`, and `TENWebWasMemoryRefused()` tells the page
   whether one came before the engine stopped.
+- **Threads** - a browser ends them when the player leaves the page. Safari before 27.3 cannot end one
+  that sleeps without a time limit, so none sleeps for more than a second at once (`WebThreads.cpp`).
 - **Main loop** - `Specific/EngineMain.cpp` runs the window's events and the frames
   from the page's loop instead of its own.
 - **Files** - `pre.js` makes file names case-insensitive and accepts backslashes,
