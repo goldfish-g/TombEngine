@@ -743,7 +743,10 @@ namespace TEN::SpotCam
 			Camera.target.x = (int)interpTargetX;
 			Camera.target.y = (int)interpTargetY;
 			Camera.target.z = (int)interpTargetZ;
-			CalculateBounce(false);
+
+			// Before 1.7, flights did not shake.
+			if (g_Level.MadeFor >= MADE_FOR_1_7)
+				CalculateBounce(false);
 		}
 	
 		// Resolve camera room number.
