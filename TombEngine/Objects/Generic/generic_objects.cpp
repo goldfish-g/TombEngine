@@ -25,6 +25,7 @@
 #include "Objects/Generic/Switches/generic_switch.h"
 #include "Objects/Generic/Switches/crowbar_switch.h"
 #include "Objects/Generic/Switches/underwater_switch.h"
+#include "Objects/Generic/Switches/old_pulley.h"
 #include "Objects/Generic/Switches/pulley_switch.h"
 #include "Objects/Generic/Switches/fullblock_switch.h"
 #include "Objects/Generic/Switches/turn_switch.h"
@@ -225,9 +226,9 @@ void StartSwitches(ObjectInfo* object)
 	object = &Objects[ID_PULLEY];
 	if (object->loaded)
 	{
-		object->Initialize = InitializePulleySwitch;
-		object->control = ControlPulleySwitch;
-		object->collision = CollisionPulleySwitch;
+		object->Initialize = UseOldPulley() ? InitializeOldPulley : InitializePulleySwitch;
+		object->control = UseOldPulley() ? SwitchControl : ControlPulleySwitch;
+		object->collision = UseOldPulley() ? CollisionOldPulley : CollisionPulleySwitch;
 	}
 
 	object = &Objects[ID_TURN_SWITCH];

@@ -19,6 +19,7 @@
 #include "Game/Setup.h"
 #include "Game/spotcam.h"
 #include "Objects/Generic/Switches/generic_switch.h"
+#include "Objects/Generic/Switches/old_pulley.h"
 #include "Objects/Generic/Switches/pulley_switch.h"
 #include "Objects/Generic/puzzles_keys.h"
 #include "Objects/objectslist.h"
@@ -181,7 +182,7 @@ bool SwitchTrigger(short itemNumber, short timer)
 		return false;
 
 	// Handle pulley.
-	if (item.ObjectNumber == ID_PULLEY)
+	if (item.ObjectNumber == ID_PULLEY && !UseOldPulley())
 		return TriggerPulley(itemNumber, timer);
 
 	// Handle switches.
