@@ -70,6 +70,10 @@ namespace TEN::Entities::Traps
 			const auto& bounds = GetFrame(item).BoundingBox;
 			int radius = std::max(abs(bounds.X2 - bounds.X1), abs(bounds.Z2 - bounds.Z1)) / 2;
 
+			// Before 2.0, spikes with OCB 1 stood out at once: without a sound, and the first time without hurting a player on them.
+			if (item.TriggerFlags == 1 && g_Level.MadeFor < MADE_FOR_2_0)
+				item.ItemFlags[1] = 5120;
+
 			// Play sound only if spikes are just emerging.
 			if (item.ItemFlags[0] == 1024 && item.ItemFlags[1] != 5120)
 				SoundEffect(SFX_TR4_TEETH_SPIKES, &item.Pose);
@@ -220,7 +224,10 @@ namespace TEN::Entities::Traps
 				item.ItemFlags[1] -= item.ItemFlags[0];
 				if (item.ItemFlags[1] < 0)
 				{
-					item.ItemFlags[0] = 1024;
+					// Before 2.0, spikes set off again went on with the speed they had gone in with: without a sound, and deadly at once.
+					if (g_Level.MadeFor >= MADE_FOR_2_0)
+						item.ItemFlags[0] = 1024;
+
 					item.ItemFlags[1] = 0;
 				}
 			}
