@@ -231,6 +231,15 @@ namespace TEN::SpotCam
 		return g_Level.SpotCams[FirstCameraIndex + ((camIndex - FirstCameraIndex) % SequenceCameraCount)];
 	}
 
+	// Before 2.0, the lock counted for a camera that both locks the controls and lets the player move.
+	static bool IsPlayerFreed(const SpotCamInfo& cam)
+	{
+		if (!(cam.Flags & SCF_REENABLE_LARA_CONTROLS))
+			return false;
+
+		return (g_Level.MadeFor >= MADE_FOR_2_0 || !(cam.Flags & SCF_DISABLE_LARA_CONTROLS));
+	}
+
 	void InitializeSpotCam(short sequence)
 	{
 		if (g_Level.SpotCams.empty() || !HasSpotCamSequence(sequence))
@@ -299,7 +308,7 @@ namespace TEN::SpotCam
 			SetCinematicBars(SPOTCAM_CINEMATIC_BARS_HEIGHT, SPOTCAM_CINEMATIC_BARS_SPEED);
 		}
 
-		if (firstCam.Flags & SCF_REENABLE_LARA_CONTROLS)
+		if (IsPlayerFreed(firstCam))
 			Lara.Control.IsLocked = false;
 
 		// Populate spline knot arrays.
@@ -803,7 +812,7 @@ namespace TEN::SpotCam
 					SetCinematicBars(SPOTCAM_CINEMATIC_BARS_HEIGHT, SPOTCAM_CINEMATIC_BARS_SPEED);
 			}
 
-			if (g_Level.SpotCams[CurrentCameraIndex].Flags & SCF_REENABLE_LARA_CONTROLS)
+			if (IsPlayerFreed(g_Level.SpotCams[CurrentCameraIndex]))
 				Lara.Control.IsLocked = false;
 	
 			// Handle cut-to-cam: jump to a specific camera in the sequence.
