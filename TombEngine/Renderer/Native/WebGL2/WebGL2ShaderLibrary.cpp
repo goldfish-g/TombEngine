@@ -97,9 +97,11 @@ namespace TEN::Renderer::Native::WebGL2
     {
         static const auto FUNCTIONS = std::string(R"(
 // xy: the share of the texture in use, negative where the sampler repeats; zw: the centre of its last pixel.
+// Without a branch: a shader may read 64 times in a row (SSAO), and a browser that draws without a graphics
+// chip then translates it for minutes, and takes gigabytes for it.
 highp vec2 tenweb_part(highp vec2 uv, highp vec4 part)
 {
-    return min((part.x < 0.0) ? (fract(uv) * -part.xy) : (uv * part.xy), part.zw);
+    return min(mix(uv * part.xy, fract(uv) * -part.xy, bvec2(part.x < 0.0)), part.zw);
 }
 
 highp vec2 tenweb_partOffset(highp vec2 uv, highp vec4 part, highp vec2 offset)
