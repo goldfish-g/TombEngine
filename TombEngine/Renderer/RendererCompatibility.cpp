@@ -16,6 +16,7 @@
 #include "Scripting/Include/ScriptInterfaceLevel.h"
 #include "Scripting/Internal/TEN/View/ScriptScreen.h"
 #include "Specific/level.h"
+#include "Specific/Platform/Web/WebHash.h"
 
 using namespace TEN::Effects::Decal;
 using namespace TEN::Effects::Hair;
@@ -506,10 +507,10 @@ namespace TEN::Renderer
 						vertex->FaceNormal = PackVector3(poly.normal);
 
 						const unsigned long long primes[]{ 73856093ULL, 19349663ULL, 83492791ULL };
-						unsigned int hash = (unsigned int)std::hash<float>{}
+						unsigned int hash = (unsigned int)Platform::NumberHash<float>{}
 						((vertex->Position.x) * primes[0]) ^
-							((unsigned int)std::hash<float>{}(vertex->Position.y)* primes[1]) ^
-							(unsigned int)std::hash<float>{}(vertex->Position.z)* primes[2];
+							((unsigned int)Platform::NumberHash<float>{}(vertex->Position.y)* primes[1]) ^
+							(unsigned int)Platform::NumberHash<float>{}(vertex->Position.z)* primes[2];
 
 						vertex->AnimationFrameOffsetIndexHash = PackAnimationFrameOffsetIndexHash(poly.animatedFrame, index, hash);
 						vertex->Effects = PackEffectsAndIndexInPoly(room.effects[index], poly.shineStrength, k);
@@ -987,10 +988,10 @@ namespace TEN::Renderer
 					vertex.BoneIndex  = meshPtr->boneIndices[v];
 					vertex.BoneWeight = meshPtr->boneWeights[v];
 
-					unsigned int hash = (unsigned int)std::hash<float>{}
+					unsigned int hash = (unsigned int)Platform::NumberHash<float>{}
 						(vertex.Position.x) ^
-						(unsigned int)std::hash<float>{}(vertex.Position.y) ^
-						(unsigned int)std::hash<float>{}(vertex.Position.z);
+						(unsigned int)Platform::NumberHash<float>{}(vertex.Position.y) ^
+						(unsigned int)Platform::NumberHash<float>{}(vertex.Position.z);
 
 					vertex.AnimationFrameOffsetIndexHash = PackAnimationFrameOffsetIndexHash(poly->animatedFrame, v, hash);	
 					vertex.Effects = PackEffectsAndIndexInPoly(meshPtr->effects[v], poly->shineStrength, k);
