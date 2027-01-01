@@ -36,6 +36,7 @@
 #include "Renderer/Structures/RendererSprite.h"
 #include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
 #include "Specific/level.h"
+#include "Specific/Platform/Web/WebHash.h"
 #include "Structures/RendererSpriteBucket.h"
 
 using namespace TEN::Animation;
@@ -1329,7 +1330,7 @@ namespace TEN::Renderer
 			const auto& flashMoveable = *_moveableObjects[gunflash];
 			const auto& flashMesh = *flashMoveable.ObjectMeshes[0];
 
-			auto zRot = (gunflash == GAME_OBJECT_ID::ID_GUN_FLASH2) ? 0.0f : TO_RAD((short)std::hash<int>()(GlobalCounter));
+			auto zRot = (gunflash == GAME_OBJECT_ID::ID_GUN_FLASH2) ? 0.0f : TO_RAD((short)Platform::NumberHash<int>{}(GlobalCounter));
 
 			// Divide gunflash tint by 2 because tinting uses multiplication and additive color which doesn't look good with overbright color values.
 			_stObjects.Objects[0].Color = settings.ColorizeMuzzleFlash ? (Vector4)settings.FlashColor : NEUTRAL_COLOR;
@@ -1397,7 +1398,7 @@ namespace TEN::Renderer
 				return;
 
 			auto flashObjectID = flash.SwitchToMuzzle2 ? (_moveableObjects[ID_GUN_FLASH2].has_value() ? ID_GUN_FLASH2 : ID_GUN_FLASH) : ID_GUN_FLASH;
-			auto zRot = flash.SwitchToMuzzle2 ? 0.0f : TO_RAD((short)std::hash<int>()(GlobalCounter));
+			auto zRot = flash.SwitchToMuzzle2 ? 0.0f : TO_RAD((short)Platform::NumberHash<int>{}(GlobalCounter));
 
 			if (!Objects[flashObjectID].loaded)
 			{
