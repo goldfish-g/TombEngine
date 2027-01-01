@@ -112,6 +112,7 @@ struct MirrorData
 // Its number is the revision of the level's version, which is 0 in levels Tomb Editor made for 2.0.
 constexpr auto MADE_FOR_1_0_8  = 8;
 constexpr auto MADE_FOR_1_1    = 10;
+constexpr auto MADE_FOR_1_2    = 20;
 constexpr auto MADE_FOR_1_3    = 30;
 constexpr auto MADE_FOR_1_5    = 50;
 constexpr auto MADE_FOR_1_6    = 60;
