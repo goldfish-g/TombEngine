@@ -180,6 +180,15 @@ namespace TEN::SpotCam
 		SequenceCamCount.clear();
 	}
 
+	// Before 1.11, a flight that is not in the level was the first one there. That is how titles without a flight 0 begin.
+	static int GetExistingSequence(int sequence)
+	{
+		if (g_Level.MadeFor < MADE_FOR_1_11 && !g_Level.SpotCams.empty() && !HasSpotCamSequence(sequence))
+			return g_Level.SpotCams.front().Sequence;
+
+		return sequence;
+	}
+
 	void InitializeSpotCamSequences(bool startFirstSequence)
 	{
 		TrackCameraInit = false;
@@ -209,7 +218,7 @@ namespace TEN::SpotCam
 		SequenceMap[currentSequence] = (int)SequenceCamCount.size();
 		SequenceCamCount.push_back(count);
 
-		if (startFirstSequence && HasSpotCamSequence(0))
+		if (startFirstSequence && HasSpotCamSequence(GetExistingSequence(0)))
 		{
 			InitializeSpotCam(0);
 		}
@@ -242,6 +251,8 @@ namespace TEN::SpotCam
 
 	void InitializeSpotCam(short sequence)
 	{
+		sequence = GetExistingSequence(sequence);
+
 		if (g_Level.SpotCams.empty() || !HasSpotCamSequence(sequence))
 		{
 			TENLog(fmt::format("Initializing flyby sequence {} failed, sequence not found.", sequence), LogLevel::Warning);
