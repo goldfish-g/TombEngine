@@ -215,6 +215,22 @@ namespace TEN::SpotCam
 		}
 	}
 	
+	// Before 2.0, a flight of one or two cameras that begins with a cut led on to those of the next flight in the level,
+	// and behind the last flight to an empty camera (until 1.11, whose list ended there).
+	static SpotCamInfo GetInitialCamera(int camIndex)
+	{
+		if (camIndex > LastCameraIndex && g_Level.MadeFor < MADE_FOR_2_0)
+		{
+			if (camIndex < (int)g_Level.SpotCams.size())
+				return g_Level.SpotCams[camIndex];
+
+			if (g_Level.MadeFor < MADE_FOR_1_11)
+				return {};
+		}
+
+		return g_Level.SpotCams[FirstCameraIndex + ((camIndex - FirstCameraIndex) % SequenceCameraCount)];
+	}
+
 	void InitializeSpotCam(short sequence)
 	{
 		if (g_Level.SpotCams.empty() || !HasSpotCamSequence(sequence))
@@ -308,15 +324,8 @@ namespace TEN::SpotCam
 
 			Camera.DisableInterpolation = true;
 	
-			int camIndex = CurrentCameraIndex;
 			for (int i = 0; i < 4; i++)
-			{
-				if (camIndex > LastCameraIndex)
-					camIndex = FirstCameraIndex;
-	
-				Knots.SetKnot(i + 2, g_Level.SpotCams[camIndex]);
-				camIndex++;
-			}
+				Knots.SetKnot(i + 2, GetInitialCamera(CurrentCameraIndex + i));
 
 			CurrentCameraIndex++;
 			if (CurrentCameraIndex > LastCameraIndex)
