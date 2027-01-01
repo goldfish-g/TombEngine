@@ -562,6 +562,7 @@ if not exist "%ScriptsDir%\Strings.lua" xcopy /Y "$(SolutionDir)Scripts\Strings.
     <ClInclude Include="Objects\Generic\Switches\fullblock_switch.h" />
     <ClInclude Include="Objects\Generic\Switches\generic_switch.h" />
     <ClInclude Include="Objects\Generic\Switches\jump_switch.h" />
+    <ClInclude Include="Objects\Generic\Switches\old_pulley.h" />
     <ClInclude Include="Objects\Generic\Switches\pulley_switch.h" />
     <ClInclude Include="Objects\Generic\Switches\switch.h" />
     <ClInclude Include="Objects\Generic\Switches\turn_switch.h" />
@@ -1223,6 +1224,7 @@ if not exist "%ScriptsDir%\Strings.lua" xcopy /Y "$(SolutionDir)Scripts\Strings.
     <ClCompile Include="Objects\Generic\Switches\fullblock_switch.cpp" />
     <ClCompile Include="Objects\Generic\Switches\generic_switch.cpp" />
     <ClCompile Include="Objects\Generic\Switches\jump_switch.cpp" />
+    <ClCompile Include="Objects\Generic\Switches\old_pulley.cpp" />
     <ClCompile Include="Objects\Generic\Switches\pulley_switch.cpp" />
     <ClCompile Include="Objects\Generic\Switches\rail_switch.cpp" />
     <ClCompile Include="Objects\Generic\Switches\switch.cpp" />
