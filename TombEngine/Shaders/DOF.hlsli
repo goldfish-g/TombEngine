@@ -131,7 +131,7 @@ float4 PSDOFFarBlur(PixelShaderInput input) : SV_Target
 
     float rejectThreshold = max(centerFarCoC * DOF_DEPTH_REJECT_SCALE, DOF_COC_EPSILON);
 
-    [unroll]
+    [loop]
     for (int i = 0; i < DOF_DISC_SAMPLES; i++)
     {
         float2 offset    = DOF_DISC_OFFSETS[i] * radius * TexelSize;
@@ -201,7 +201,7 @@ float4 PSDOFNearBlur(PixelShaderInput input) : SV_Target
 
     float rejectThreshold = max(centerNearCoC * DOF_DEPTH_REJECT_SCALE, DOF_COC_EPSILON);
 
-    [unroll]
+    [loop]
     for (int i = 0; i < DOF_DISC_SAMPLES; i++)
     {
         float2 offset     = DOF_DISC_OFFSETS[i] * radius * TexelSize;

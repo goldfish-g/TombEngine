@@ -76,7 +76,7 @@ float PS(PixelShaderInput input) : SV_Target
     float radius = 64.0f;
     float bias = 4.0f;
 
-    [unroll]
+    [loop] // Written out, it is ten times as long, and browsers translate the shaders while a level loads.
     for (int i = 0; i < kernelSize; ++i)
     {
         float3 samplePos = mul(SSAOKernel[i], TBN);
