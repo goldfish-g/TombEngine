@@ -1730,9 +1730,17 @@ void SetScreenFadeIn(float speed, bool force)
 	ScreenFadeCurrent = ScreenFadeStart;
 }
 
+// In levels made before 1.11, bars are as they were until then: they move at a steady speed, smoothed where they are
+// drawn, and a script asks for a share of a flyby's height instead of one of the screen's (see SetCineBars()).
+bool HasOldCinematicBars()
+{
+	return (g_Level.MadeFor < MADE_FOR_1_11);
+}
+
 void SetCinematicBars(float height, float speed)
 {
-	CinematicBarsSpeed = std::abs(CinematicBarsHeight - height) * (speed / (float)FPS);
+	float distance = HasOldCinematicBars() ? SPOTCAM_CINEMATIC_BARS_HEIGHT : std::abs(CinematicBarsHeight - height);
+	CinematicBarsSpeed = distance * (speed / (float)FPS);
 	CinematicBarsDestinationHeight = height;
 }
 
@@ -1754,7 +1762,7 @@ void UpdateFadeScreenAndCinematicBars()
 	{
 		float step = CinematicBarsSpeed;
 
-		if (absDelta < EASEOUT_DISTANCE)
+		if (absDelta < EASEOUT_DISTANCE && !HasOldCinematicBars())
 			step *= absDelta / EASEOUT_DISTANCE;
 
 		// keep direction

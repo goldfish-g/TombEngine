@@ -133,6 +133,8 @@ namespace TEN::Renderer
 
 		float screenFadeFactor = renderMode == SceneRenderMode::Full ? ScreenFadeCurrent : 1.0f;
 		float cinematicBarsHeight = renderMode == SceneRenderMode::Full ? CinematicBarsHeight : 0.0f;
+		if (HasOldCinematicBars())
+			cinematicBarsHeight = Smoothstep(cinematicBarsHeight / SPOTCAM_CINEMATIC_BARS_HEIGHT) * SPOTCAM_CINEMATIC_BARS_HEIGHT;
 
 		_stPostProcessBuffer.ScreenFadeFactor = screenFadeFactor;
 		_stPostProcessBuffer.CinematicBarsHeight = cinematicBarsHeight;
