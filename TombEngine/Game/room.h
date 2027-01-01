@@ -155,6 +155,7 @@ struct RoomData
 	std::vector<BUCKET>		   buckets	 = {};
 
 	bool Active() const;
+	bool HasCaustics() const;
 	void GenerateCollisionMesh();
 
 private:

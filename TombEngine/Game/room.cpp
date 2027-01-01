@@ -78,6 +78,15 @@ bool RoomData::Active() const
 		   ( FlipStats[flipNumber] && flippedRoom == originalRoom);
 }
 
+bool RoomData::HasCaustics() const
+{
+	if (!(flags & ENV_FLAG_WATER))
+		return false;
+
+	// Before 1.11, the bit that means "no caustics" today had no effect.
+	return (!(flags & ENV_FLAG_NOCAUSTICS) || g_Level.MadeFor < MADE_FOR_1_11);
+}
+
 void RoomData::GenerateCollisionMesh()
 {
 	// Define collision mesh description.
