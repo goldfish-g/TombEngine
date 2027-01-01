@@ -122,6 +122,7 @@ void ClearObjCamera();
 
 void SetScreenFadeOut(float speed, bool force = false);
 void SetScreenFadeIn(float speed, bool force = false);
+bool HasOldCinematicBars();
 void SetCinematicBars(float height, float speed);
 void ClearCinematicBars();
 void PrepareCamera();
