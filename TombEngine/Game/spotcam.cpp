@@ -403,6 +403,31 @@ namespace TEN::SpotCam
 		constexpr auto EASE_DISTANCE = 0.15f;
 		constexpr auto MIN_SPEED = 0.001f;
 	
+		// In levels made before 2.0 a flight stops at once, for twice as long, and goes on at full speed.
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+		{
+			if (CurrentPausePhase == PausePhase::Hold)
+			{
+				if (--PauseHoldTimer > 0)
+					return false;
+
+				CurrentPausePhase = PausePhase::None;
+				return true;
+			}
+
+			SplineAlpha = std::min(SplineAlpha + normalizedSpeed, 1.0f);
+
+			const auto& cam = g_Level.SpotCams[CurrentCameraIndex];
+			int holdTime = (cam.Flags & SCF_STOP_MOVEMENT) ? (cam.Timer >> 3) : 0;
+			if (holdTime > 0 && SplineAlpha > 1.0f - normalizedSpeed)
+			{
+				PauseHoldTimer = holdTime;
+				CurrentPausePhase = PausePhase::Hold;
+			}
+
+			return false;
+		}
+	
 		// Trigger ease-out when the camera is within PAUSE_EASE_DISTANCE of the segment end and a pause is pending.
 		if (CurrentPausePhase == PausePhase::None)
 		{
