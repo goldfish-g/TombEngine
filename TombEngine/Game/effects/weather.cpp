@@ -5,6 +5,7 @@
 #include "Game/collision/collide_room.h"
 #include "Game/collision/Point.h"
 #include "Game/effects/effects.h"
+#include "Game/effects/old_weather.h"
 #include "Game/effects/Ripple.h"
 #include "Game/effects/tomb4fx.h"
 #include "Game/savegame.h"
@@ -42,7 +43,7 @@ namespace TEN::Effects::Environment
 			result *= (StartLife - Life) / fade;
 
 		if (Type != WeatherType::Snow)
-			result *= 0.35f;
+			result *= (g_Level.MadeFor < MADE_FOR_1_10) ? 0.45f : 0.35f;
 
 		return result;
 	}
@@ -419,6 +420,8 @@ namespace TEN::Effects::Environment
 
 	void EnvironmentController::UpdateWeather()
 	{
+		bool isOld = (g_Level.MadeFor < MADE_FOR_2_0);
+
 		for (auto& part : Particles)
 		{
 			part.StoreInterpolationData();
@@ -437,6 +440,9 @@ namespace TEN::Effects::Environment
 			// Multiply by 2 to account for recovery.
 			float range = (part.Type == WeatherType::Rain) ? (WEATHER_SPAWN_DIST_RAIN * 2) :
 						  (part.Type == WeatherType::Snow  ? (WEATHER_SPAWN_DIST_SNOW * 2) : (WEATHER_SPAWN_DIST_OTHER * 2));
+			if (isOld)
+				range = GetOldWeatherRange(part.Type);
+
 			if (abs(Camera.pos.x - part.Position.x) > range ||
 				abs(Camera.pos.z - part.Position.z) > range)
 			{
@@ -507,6 +513,13 @@ namespace TEN::Effects::Environment
 
 				if (pointColl.GetRoomNumber() == part.RoomNumber)
 				{
+					// Before 1.7, it vanished there.
+					if (g_Level.MadeFor < MADE_FOR_1_7)
+					{
+						part.Enabled = false;
+						continue;
+					}
+
 					// Not landed on door, so out of room bounds - land.
 					landed = true;
 				}
@@ -530,13 +543,17 @@ namespace TEN::Effects::Environment
 					part.Position = prevPos;
 					part.Life = std::clamp(part.Life, 0.0f, WEATHER_PARTICLE_NEAR_DEATH_LIFE);
 
-					const auto& color = part.FinalColor();
+					// Until 2.0, ripples did not take the color of the weather. Before 1.9, ripples and splashes began where the particle was last.
+					auto color = isOld ? Color(RIPPLE_DEFAULT_COLOR) : part.FinalColor();
+					bool isAtSurface = (g_Level.MadeFor >= MADE_FOR_1_9);
 
 					// Produce ripples if particle got into substance (water or swamp).
 					if (inSubstance)
 					{
 						auto ripplePos = part.Position;
-						ripplePos.y = pointColl.GetWaterSurfaceHeight();
+						if (isAtSurface)
+							ripplePos.y = pointColl.GetWaterSurfaceHeight();
+
 						SpawnRipple(ripplePos, part.RoomNumber, Random::GenerateFloat(16.0f, 24.0f), (int)RippleFlags::SlowFade | (int)RippleFlags::LowOpacity, Vector3::Down, color);
 					}
 
@@ -547,11 +564,22 @@ namespace TEN::Effects::Environment
 						unsigned char r = std::clamp(color.x * 255.0f, 0.0f, 255.0f);
 						unsigned char g = std::clamp(color.y * 255.0f, 0.0f, 255.0f);
 						unsigned char b = std::clamp(color.z * 255.0f, 0.0f, 255.0f);
-						AddWaterSparks(prevPos.x, inSubstance ? pointColl.GetWaterSurfaceHeight() : pointColl.GetFloorHeight() - 32, prevPos.z, 6, r, g, b);
+
+						int height = prevPos.y;
+						if (isAtSurface)
+							height = inSubstance ? pointColl.GetWaterSurfaceHeight() : (pointColl.GetFloorHeight() - 32);
+
+						AddWaterSparks(prevPos.x, height, prevPos.z, 6, r, g, b);
 					}
 
 					continue;
 				}
+			}
+
+			if (isOld)
+			{
+				DriftOldWeather(part, g_GameFlow->GetLevel(CurrentLevel)->GetWeatherStrength(), WindX, WindZ);
+				continue;
 			}
 
 			const auto& room = g_Level.Rooms[part.RoomNumber];
@@ -669,6 +697,12 @@ namespace TEN::Effects::Environment
 		// Spawn global weather particles if weather is enabled and strength > 0.
 		if (level.GetWeatherType() == WeatherType::None || level.GetWeatherStrength() == 0.0f)
 			return;
+
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+		{
+			SpawnOldWeather(Particles, level);
+			return;
+		}
 
 		WeatherParameters params;
 		params.Type = level.GetWeatherType();

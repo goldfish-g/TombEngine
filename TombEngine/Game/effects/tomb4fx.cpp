@@ -1087,6 +1087,12 @@ void UpdateGunShells()
 
 void AddWaterSparks(int x, int y, int z, int num, unsigned char r, unsigned char g, unsigned char b)
 {
+	// Until 2.0, all splashes were gray, and brighter since 1.10.
+	bool isGray   = (g_Level.MadeFor < MADE_FOR_2_0);
+	bool isBright = (g_Level.MadeFor >= MADE_FOR_1_10);
+	if (isGray)
+		r = g = b = isBright ? 227 : 127;
+
 	for (int i = 0; i < num; i++)
 	{
 		auto* spark = GetFreeParticle();
@@ -1098,6 +1104,9 @@ void AddWaterSparks(int x, int y, int z, int num, unsigned char r, unsigned char
 		spark->dR = r / 2;
 		spark->dG = g / 2;
 		spark->dB = b / 2;
+		if (isGray)
+			spark->dR = spark->dG = spark->dB = isBright ? 148 : 48;
+
 		spark->colFadeSpeed = 4;
 		spark->fadeToBlack = 8;
 		spark->life = 10;

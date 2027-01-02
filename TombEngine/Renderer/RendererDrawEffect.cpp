@@ -1110,6 +1110,13 @@ namespace TEN::Renderer
 		constexpr auto RAIN_WIDTH_NEAR = 1.5f;
 		constexpr auto RAIN_WIDTH_FAR = 15.0f;
 
+		// Before 1.10, rain was equally wide everywhere and its clusters were narrow. Before 1.9, weather faded out where it touched something.
+		constexpr auto OLD_RAIN_WIDTH = 4.0f;
+		constexpr auto OLD_RAIN_CLUSTER_SPREAD = BLOCK(0.35f);
+
+		bool isOldRain = (g_Level.MadeFor < MADE_FOR_1_10);
+		bool isSoft    = (g_Level.MadeFor < MADE_FOR_1_9);
+
 		for (const auto& part : Weather.GetParticles())
 		{
 			if (!part.Enabled)
@@ -1155,7 +1162,7 @@ namespace TEN::Renderer
 				if (i > 0)
 				{
 					// Use bits from uniqueSeed to determine distribution pattern.
-					float spread = part.Type == WeatherType::Snow ? SNOW_CLUSTER_SPREAD : RAIN_CLUSTER_SPREAD;
+					float spread = part.Type == WeatherType::Snow ? SNOW_CLUSTER_SPREAD : (isOldRain ? OLD_RAIN_CLUSTER_SPREAD : RAIN_CLUSTER_SPREAD);
 					float offsetBase = spread * ((i + 1) / (float)clusterSize);
 
 					// Use bits 0, 1, 2 for axis signs.
@@ -1217,7 +1224,7 @@ namespace TEN::Renderer
 							finalPos,
 							part.FinalColor(),
 							rot, 1.0f, Vector2(finalScale),
-							BlendMode::Additive, false, view);
+							BlendMode::Additive, isSoft, view);
 
 						break;
 					}
@@ -1245,7 +1252,7 @@ namespace TEN::Renderer
 						float t = std::clamp((dist - nearD) / std::max(1.0f, (farD - nearD)), 0.0f, 1.0f);
 
 						// Blend rain width based on distance
-						float width = Lerp(RAIN_WIDTH_NEAR, RAIN_WIDTH_FAR, t);
+						float width = isOldRain ? OLD_RAIN_WIDTH : Lerp(RAIN_WIDTH_NEAR, RAIN_WIDTH_FAR, t);
 
 						AddSpriteBillboardConstrained(
 							&_sprites[spriteIndex],
@@ -1253,7 +1260,7 @@ namespace TEN::Renderer
 							part.FinalColor(),
 							0.0f, 1.0f,
 							Vector2(width, finalScale),
-							BlendMode::Additive, -v, false, view);
+							BlendMode::Additive, -v, isSoft, view);
 
 						break;
 					}
