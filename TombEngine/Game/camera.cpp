@@ -1406,8 +1406,8 @@ bool TestLockedCamera()
 	if (Camera.number == NO_VALUE)
 		return true;
 
-	// Check if locked bit is set for a given fixed camera.
-	if (!(g_Level.Cameras[Camera.number].Flags & (int)LevelCameraFlags::Locked))
+	// Check if locked bit is set for a given fixed camera. Before 1.9, it had no effect.
+	if (!(g_Level.Cameras[Camera.number].Flags & (int)LevelCameraFlags::Locked) || g_Level.MadeFor < MADE_FOR_1_9)
 		return false;
 
 	return true;
