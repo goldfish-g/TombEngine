@@ -1,6 +1,8 @@
 #include "framework.h"
 #include "Renderer/RenderView.h"
 
+#include "Specific/level.h"
+
 namespace TEN::Renderer
 {
 	RenderView::RenderView(CAMERA_INFO* cam, float roll, float fov, float nearPlane, float farPlane, int w, int h) : Camera(cam, roll, fov, nearPlane, farPlane, w, h) 
@@ -79,7 +81,10 @@ namespace TEN::Renderer
 		WorldDirection.Normalize();
 		
 		Vector3 up = -Vector3::UnitY;
-		Matrix upRotation = Matrix::CreateFromAxisAngle(WorldDirection, roll);
+
+		// For levels made before 1.10, a flight tilts about the Z axis of the world and not about the line of sight.
+		auto rollAxis = (g_Level.MadeFor < MADE_FOR_1_10) ? Vector3::UnitZ : WorldDirection;
+		Matrix upRotation = Matrix::CreateFromAxisAngle(rollAxis, roll);
 		up = Vector3::Transform(up, upRotation);
 		up.Normalize();
 

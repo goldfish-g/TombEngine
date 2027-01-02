@@ -1185,9 +1185,25 @@ void CalculateCamera(const CollisionInfo& coll)
 			// Split the required angle in half across the head and torso bones.
 			auto lookOrient = fullOrient / 2;
 
+			// Aim the camera at the full angle so the target lands on the screen centre.
+			auto aimOrient = fullOrient;
+
 			// Gate on the full angle actually applied to the camera aim so it can never swing past the hard look constraint.
-			if (fullOrient.y > LOOKCAM_ORIENT_CONSTRAINT.first.y && fullOrient.y < LOOKCAM_ORIENT_CONSTRAINT.second.y &&
-				fullOrient.x > LOOKCAM_ORIENT_CONSTRAINT.first.x && fullOrient.x < LOOKCAM_ORIENT_CONSTRAINT.second.x)
+			bool isInReach = (fullOrient.y > LOOKCAM_ORIENT_CONSTRAINT.first.y && fullOrient.y < LOOKCAM_ORIENT_CONSTRAINT.second.y &&
+				fullOrient.x > LOOKCAM_ORIENT_CONSTRAINT.first.x && fullOrient.x < LOOKCAM_ORIENT_CONSTRAINT.second.x);
+
+			// From 1.2 until 2.0, the camera turned half way to the target, and the head only to the side.
+			if (g_Level.MadeFor >= MADE_FOR_1_2 && g_Level.MadeFor < MADE_FOR_2_0)
+			{
+				float dist = Vector3i::Distance(Camera.item->Pose.Position, item->Pose.Position);
+				short pitch = phd_atan(dist, y - (bounds.Y1 + bounds.Y2) / 2 - Camera.item->Pose.Position.y);
+
+				lookOrient.x = 0;
+				aimOrient = EulerAngles(pitch / 2, lookOrient.y, 0);
+				isInReach = (lookOrient.y > ANGLE(-50.0f) && lookOrient.y < ANGLE(50.0f));
+			}
+
+			if (isInReach)
 			{
 				// Head turns the full way toward the target.
 				short angleDelta = lookOrient.y - Lara.ExtraHeadRot.y;
@@ -1224,8 +1240,7 @@ void CalculateCamera(const CollisionInfo& coll)
 
 				Lara.ExtraTorsoRot.x = Lara.ExtraHeadRot.x;
 
-				// Aim the camera at the full angle so the target lands on the screen centre.
-				Lara.Control.Look.Orientation = fullOrient;
+				Lara.Control.Look.Orientation = aimOrient;
 				Camera.type = CameraType::Look;
 				Camera.item->LookedAt = true;
 			}
@@ -1391,8 +1406,8 @@ bool TestLockedCamera()
 	if (Camera.number == NO_VALUE)
 		return true;
 
-	// Check if locked bit is set for a given fixed camera.
-	if (!(g_Level.Cameras[Camera.number].Flags & (int)LevelCameraFlags::Locked))
+	// Check if locked bit is set for a given fixed camera. Before 1.9, it had no effect.
+	if (!(g_Level.Cameras[Camera.number].Flags & (int)LevelCameraFlags::Locked) || g_Level.MadeFor < MADE_FOR_1_9)
 		return false;
 
 	return true;
@@ -1730,9 +1745,17 @@ void SetScreenFadeIn(float speed, bool force)
 	ScreenFadeCurrent = ScreenFadeStart;
 }
 
+// In levels made before 1.11, bars are as they were until then: they move at a steady speed, smoothed where they are
+// drawn, and a script asks for a share of a flyby's height instead of one of the screen's (see SetCineBars()).
+bool HasOldCinematicBars()
+{
+	return (g_Level.MadeFor < MADE_FOR_1_11);
+}
+
 void SetCinematicBars(float height, float speed)
 {
-	CinematicBarsSpeed = std::abs(CinematicBarsHeight - height) * (speed / (float)FPS);
+	float distance = HasOldCinematicBars() ? SPOTCAM_CINEMATIC_BARS_HEIGHT : std::abs(CinematicBarsHeight - height);
+	CinematicBarsSpeed = distance * (speed / (float)FPS);
 	CinematicBarsDestinationHeight = height;
 }
 
@@ -1754,7 +1777,7 @@ void UpdateFadeScreenAndCinematicBars()
 	{
 		float step = CinematicBarsSpeed;
 
-		if (absDelta < EASEOUT_DISTANCE)
+		if (absDelta < EASEOUT_DISTANCE && !HasOldCinematicBars())
 			step *= absDelta / EASEOUT_DISTANCE;
 
 		// keep direction

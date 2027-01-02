@@ -64,6 +64,14 @@ namespace TEN::Scripting::View
 		// Divide by 200 so that a percentage of 100 means that each bar takes up half the screen.
 		float heightProportion = ValueOr<float>(height, 30) / 200.0f;
 		float speedProportion = ValueOr<float>(speed, 1);
+
+		// Up to 1.10.1, 200 was the height of a flyby's bars, and the speed that takes a second for it.
+		if (HasOldCinematicBars())
+		{
+			heightProportion *= SPOTCAM_CINEMATIC_BARS_HEIGHT;
+			speedProportion = ValueOr<float>(speed, 30) / 200.0f;
+		}
+
 		SetCinematicBars(heightProportion, speedProportion);
 	}
 

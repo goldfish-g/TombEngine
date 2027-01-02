@@ -180,6 +180,15 @@ namespace TEN::SpotCam
 		SequenceCamCount.clear();
 	}
 
+	// Before 1.11, a flight that is not in the level was the first one there. That is how titles without a flight 0 begin.
+	static int GetExistingSequence(int sequence)
+	{
+		if (g_Level.MadeFor < MADE_FOR_1_11 && !g_Level.SpotCams.empty() && !HasSpotCamSequence(sequence))
+			return g_Level.SpotCams.front().Sequence;
+
+		return sequence;
+	}
+
 	void InitializeSpotCamSequences(bool startFirstSequence)
 	{
 		TrackCameraInit = false;
@@ -209,14 +218,41 @@ namespace TEN::SpotCam
 		SequenceMap[currentSequence] = (int)SequenceCamCount.size();
 		SequenceCamCount.push_back(count);
 
-		if (startFirstSequence && HasSpotCamSequence(0))
+		if (startFirstSequence && HasSpotCamSequence(GetExistingSequence(0)))
 		{
 			InitializeSpotCam(0);
 		}
 	}
 	
+	// Before 2.0, a flight of one or two cameras that begins with a cut led on to those of the next flight in the level,
+	// and behind the last flight to an empty camera (until 1.11, whose list ended there).
+	static SpotCamInfo GetInitialCamera(int camIndex)
+	{
+		if (camIndex > LastCameraIndex && g_Level.MadeFor < MADE_FOR_2_0)
+		{
+			if (camIndex < (int)g_Level.SpotCams.size())
+				return g_Level.SpotCams[camIndex];
+
+			if (g_Level.MadeFor < MADE_FOR_1_11)
+				return {};
+		}
+
+		return g_Level.SpotCams[FirstCameraIndex + ((camIndex - FirstCameraIndex) % SequenceCameraCount)];
+	}
+
+	// Before 2.0, the lock counted for a camera that both locks the controls and lets the player move.
+	static bool IsPlayerFreed(const SpotCamInfo& cam)
+	{
+		if (!(cam.Flags & SCF_REENABLE_LARA_CONTROLS))
+			return false;
+
+		return (g_Level.MadeFor >= MADE_FOR_2_0 || !(cam.Flags & SCF_DISABLE_LARA_CONTROLS));
+	}
+
 	void InitializeSpotCam(short sequence)
 	{
+		sequence = GetExistingSequence(sequence);
+
 		if (g_Level.SpotCams.empty() || !HasSpotCamSequence(sequence))
 		{
 			TENLog(fmt::format("Initializing flyby sequence {} failed, sequence not found.", sequence), LogLevel::Warning);
@@ -226,6 +262,11 @@ namespace TEN::SpotCam
 		if (TrackCameraInit && LastSpotCamSequence == sequence)
 		{
 			TrackCameraInit = false;
+
+			// Before 2.0, a script or volume that starts the camera again at every step kept it.
+			if (g_Level.MadeFor < MADE_FOR_2_0)
+				UseSpotCam = true;
+
 			return;
 		}
 
@@ -283,14 +324,16 @@ namespace TEN::SpotCam
 			SetCinematicBars(SPOTCAM_CINEMATIC_BARS_HEIGHT, SPOTCAM_CINEMATIC_BARS_SPEED);
 		}
 
-		if (firstCam.Flags & SCF_REENABLE_LARA_CONTROLS)
+		if (IsPlayerFreed(firstCam))
 			Lara.Control.IsLocked = false;
 
 		// Populate spline knot arrays.
 		if (firstCam.Flags & SCF_TRACKING_CAM)
 		{
 			// Tracking camera: pad with first camera, then all cameras, then pad with last.
-			Knots.Resize(SequenceCameraCount + SplineCameraKnots::TRACKING_KNOT_COUNT);
+			// Before 2.0, a single camera could do it too: it stays in place and turns after the player. The spline needs one more knot then.
+			bool isSteady = (SequenceCameraCount == 1 && g_Level.MadeFor < MADE_FOR_2_0);
+			Knots.Resize(SequenceCameraCount + SplineCameraKnots::TRACKING_KNOT_COUNT + (isSteady ? 1 : 0));
 			Knots.SetKnot(1, g_Level.SpotCams[FirstCameraIndex]);
 			SplineFromOffset = 0;
 
@@ -298,6 +341,9 @@ namespace TEN::SpotCam
 				Knots.SetKnot(i + 2, g_Level.SpotCams[FirstCameraIndex + i]);
 
 			Knots.SetKnot(SequenceCameraCount + 2, g_Level.SpotCams[LastCameraIndex]);
+
+			if (isSteady)
+				Knots.SetKnot(SequenceCameraCount + 3, g_Level.SpotCams[LastCameraIndex]);
 		}
 		else if (firstCam.Flags & SCF_CUT_PAN)
 		{
@@ -308,15 +354,8 @@ namespace TEN::SpotCam
 
 			Camera.DisableInterpolation = true;
 	
-			int camIndex = CurrentCameraIndex;
 			for (int i = 0; i < 4; i++)
-			{
-				if (camIndex > LastCameraIndex)
-					camIndex = FirstCameraIndex;
-	
-				Knots.SetKnot(i + 2, g_Level.SpotCams[camIndex]);
-				camIndex++;
-			}
+				Knots.SetKnot(i + 2, GetInitialCamera(CurrentCameraIndex + i));
 
 			CurrentCameraIndex++;
 			if (CurrentCameraIndex > LastCameraIndex)
@@ -402,6 +441,31 @@ namespace TEN::SpotCam
 	{
 		constexpr auto EASE_DISTANCE = 0.15f;
 		constexpr auto MIN_SPEED = 0.001f;
+	
+		// In levels made before 2.0 a flight stops at once, for twice as long, and goes on at full speed.
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+		{
+			if (CurrentPausePhase == PausePhase::Hold)
+			{
+				if (--PauseHoldTimer > 0)
+					return false;
+
+				CurrentPausePhase = PausePhase::None;
+				return true;
+			}
+
+			SplineAlpha = std::min(SplineAlpha + normalizedSpeed, 1.0f);
+
+			const auto& cam = g_Level.SpotCams[CurrentCameraIndex];
+			int holdTime = (cam.Flags & SCF_STOP_MOVEMENT) ? (cam.Timer >> 3) : 0;
+			if (holdTime > 0 && SplineAlpha > 1.0f - normalizedSpeed)
+			{
+				PauseHoldTimer = holdTime;
+				CurrentPausePhase = PausePhase::Hold;
+			}
+
+			return false;
+		}
 	
 		// Trigger ease-out when the camera is within PAUSE_EASE_DISTANCE of the segment end and a pause is pending.
 		if (CurrentPausePhase == PausePhase::None)
@@ -594,6 +658,9 @@ namespace TEN::SpotCam
 		const auto& firstCam = g_Level.SpotCams[FirstCameraIndex];
 		int knotCount = (firstCam.Flags & SCF_TRACKING_CAM) ? (SequenceCameraCount + 2) : 4;
 
+		if (g_Level.MadeFor < MADE_FOR_2_0)
+			knotCount = std::max(knotCount, 4);
+
 		// Spline() needs at least 4 knots to form a valid segment.
 		if (knotCount < 4)
 		{
@@ -712,7 +779,10 @@ namespace TEN::SpotCam
 			Camera.target.x = (int)interpTargetX;
 			Camera.target.y = (int)interpTargetY;
 			Camera.target.z = (int)interpTargetZ;
-			CalculateBounce(false);
+
+			// Before 1.7, flights did not shake.
+			if (g_Level.MadeFor >= MADE_FOR_1_7)
+				CalculateBounce(false);
 		}
 	
 		// Resolve camera room number.
@@ -794,7 +864,7 @@ namespace TEN::SpotCam
 					SetCinematicBars(SPOTCAM_CINEMATIC_BARS_HEIGHT, SPOTCAM_CINEMATIC_BARS_SPEED);
 			}
 
-			if (g_Level.SpotCams[CurrentCameraIndex].Flags & SCF_REENABLE_LARA_CONTROLS)
+			if (IsPlayerFreed(g_Level.SpotCams[CurrentCameraIndex]))
 				Lara.Control.IsLocked = false;
 	
 			// Handle cut-to-cam: jump to a specific camera in the sequence.
