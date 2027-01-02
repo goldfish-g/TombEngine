@@ -3490,7 +3490,7 @@ namespace TEN::Renderer
 							{
 								if (rendererPass != RendererPass::GBuffer)
 								{
-									_stRoom.Caustics = int(g_Configuration.EnableCaustics && (nativeRoom.flags & ENV_FLAG_WATER) && !(nativeRoom.flags & ENV_FLAG_NOCAUSTICS));
+									_stRoom.Caustics = int(g_Configuration.EnableCaustics && nativeRoom.HasCaustics());
 									_stRoom.AmbientColor = Vector3(room.AmbientLight.x, room.AmbientLight.y, room.AmbientLight.z);
 									BindRoomLights(view.LightsToDraw);
 									BindRoomDecals(room.Decals);
