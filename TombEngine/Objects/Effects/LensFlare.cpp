@@ -3,6 +3,7 @@
 
 #include "Game/camera.h"
 #include "Game/control/los.h"
+#include "Game/control/old_los.h"
 #include "Math/Math.h"
 #include "Scripting/Include/ScriptInterfaceLevel.h"
 #include "Scripting/Include/Flow/ScriptInterfaceFlowHandler.h"
@@ -100,8 +101,8 @@ namespace TEN::Entities::Effects
 			auto target = Camera.pos;
 			auto distance = Vector3::Distance(origin.ToVector3(), target.ToVector3());
 
-			// Check room occlusion.
-			isVisible = LOS(&origin, &target);
+			// Check room occlusion. Before 1.9, line of sight was tested otherwise.
+			isVisible = (g_Level.MadeFor < MADE_FOR_1_9) ? OldLOS(origin, target) : LOS(&origin, &target);
 
 			StaticMesh* mesh = nullptr;
 			auto pointOfContact = Vector3i();
